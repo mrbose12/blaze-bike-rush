@@ -1,0 +1,24 @@
+{
+  "name": "Blaze Bike Rush",
+  "short_name": "Blaze Bike",
+  "description": "High-speed neon arcade bike racer with 3D showroom, upgrades, and action modes.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "background_color": "#060814",
+  "theme_color": "#060814",
+  "icons": [
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
