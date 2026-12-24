@@ -100,6 +100,7 @@
     kickHits: 0,
     lastMpSync: 0,
     lastAiMpSync: 0,
+    lastSpatialAudioSync: 0,
     countdownStartTimer: null,
     countdownInterval: null,
     rainState: { active: false, nextToggleTimer: 18, drops: [], thunderFlash: 0, nextThunderTimer: 4, thunderBolt: null },
@@ -1863,7 +1864,7 @@
     if (st.countdownStartTimer) { clearTimeout(st.countdownStartTimer); st.countdownStartTimer = null; }
     if (st.countdownInterval) { clearInterval(st.countdownInterval); st.countdownInterval = null; }
     if (BBR.mp) { BBR.mp.seq = 0; BBR.mp.aiSeq = 0; }
-    st.lastMpSync = 0; st.lastAiMpSync = 0;
+    st.lastMpSync = 0; st.lastAiMpSync = 0; st.lastSpatialAudioSync = 0;
     st.raceElapsed = 0; st.postFinishWaitTimer = 0; st.postFinishMinDelay = 0; st.allDoneFinishDelay = -1; st.currentZoneIdx = 0; st.roadCoinsEarned = 0; st.kickHits = 0; st.screenShake = 0;
 
     st.spectateTargetId = null;
@@ -2254,8 +2255,14 @@
     if (!r || r.isLocal) return;
     r.attackTimer = 0.28;
     r.attackDir = dir >= 0 ? 1 : -1;
-    const sp = getSpatialAbilityParams(r.laneX, r.dist);
-    if (sp.near) BBR.sfx.kick();
+    const nowMs = performance.now();
+    if (nowMs - (r._lastRemoteKickSfx || 0) > 150) {
+      const sp = getSpatialAbilityParams(r.laneX, r.dist);
+      if (sp.near) {
+        r._lastRemoteKickSfx = nowMs;
+        BBR.sfx.kick();
+      }
+    }
   };
 
   BBR.applyRemoteKickHit = function (msg) {
@@ -2278,7 +2285,10 @@
       target.laneX += dir * force;
       target.speed *= speedMul;
       st.screenShake = Math.max(st.screenShake, 10);
-      BBR.sfx.kick();
+      if (!attacker || (performance.now() - (attacker._lastRemoteKickSfx || 0) > 150)) {
+        if (attacker) attacker._lastRemoteKickSfx = performance.now();
+        BBR.sfx.kick();
+      }
       spawnSparks(target.laneX, target.dist, '#ff3b5c', 16);
       st.floatingTexts.push({ text: `${attName} KICK!`, laneX: target.laneX, z: target.dist, color: '#fb7185', life: 0.95 });
       if (Math.abs(target.laneX) > 0.92) {
@@ -2548,7 +2558,10 @@
       if (o === r || o.crashed || o.busted) return;
       const dz = Math.abs(o.dist - r.dist);
       const dx = Math.abs(o.laneX - r.laneX);
-      if (dz < 18 && dx < 0.42 * stats.kickMul && dz < minDist) {
+      const isRemoteTarget = BBR.mp.active && !isSimulatedLocally(o);
+      const maxDz = isRemoteTarget ? 22 : 18;
+      const maxDx = (isRemoteTarget ? 0.48 : 0.42) * stats.kickMul;
+      if (dz < maxDz && dx < maxDx && dz < minDist) {
         minDist = dz; target = o;
       }
     });
@@ -4020,7 +4033,7 @@
     }
 
     // Host-Authoritative AI Bot Sync (65ms cadence so AI bots appear in the exact same position on all phones!)
-    if (BBR.mp.active && BBR.mp.isHost && st.raceStarted && now - st.lastAiMpSync >= 65) {
+    if (BBR.mp.active && BBR.mp.isHost && st.raceStarted && now - st.lastAiMpSync >= 75) {
       const aiRacers = st.racers.filter(x => x.isAI);
       if (aiRacers.length > 0) {
         st.lastAiMpSync = now;
@@ -4038,6 +4051,8 @@
     // 3D SPATIAL AUDIO & TUNNEL REVERB PHYSICS UPDATE
     // =========================================================================
     if (st.raceStarted && !st.raceFinished && st.localRacer) {
+      if (now - st.lastSpatialAudioSync >= 65) {
+      st.lastSpatialAudioSync = now;
       const refRacer = (st.localRacer.busted && st.spectateTargetId)
         ? (st.racers.find(x => x.id === st.spectateTargetId) || st.localRacer)
         : st.localRacer;
@@ -4096,6 +4111,7 @@
         }
       }
       BBR.sfx.updateConstructionSpatial(bestCzPan, bestCzProx);
+      }
     } else {
       BBR.sfx.setTunnelReverb(0);
       BBR.sfx.updateOpponentEngines([]);
@@ -4132,7 +4148,7 @@
         const aliveCount = aliveRacers.length;
         const koPct = Math.max(0, Math.min(100, Math.round((ko.timeLeft / Math.max(1, ko.roundDuration)) * 100)));
         document.getElementById('hud-total-racers').textContent = `/${Math.max(1, aliveCount)}`;
-        if (distWrapEl) distWrapEl.innerHTML = `<span id="hud-dist">${Math.floor(st.localRacer.dist)}</span>m`;
+        if (distWrapEl) distWrapEl.textContent = `${Math.floor(st.localRacer.dist)}m`;
         document.getElementById('hud-progress-bar').style.width = `${koPct}%`;
 
         const aliveEl = document.getElementById('hud-ko-alive');
@@ -4182,7 +4198,7 @@
       } else {
         const pct = Math.min(100, Math.max(0, Math.floor((st.localRacer.dist / BBR.RACE_DISTANCE) * 100)));
         document.getElementById('hud-total-racers').textContent = `/${st.racers.length}`;
-        if (distWrapEl) distWrapEl.innerHTML = `<span id="hud-dist">${Math.min(BBR.RACE_DISTANCE, Math.floor(st.localRacer.dist))}</span>/10000m`;
+        if (distWrapEl) distWrapEl.textContent = `${Math.min(BBR.RACE_DISTANCE, Math.floor(st.localRacer.dist))}/10000m`;
         document.getElementById('hud-progress-pct').textContent = pct;
         document.getElementById('hud-progress-bar').style.width = `${pct}%`;
       }

@@ -7,6 +7,8 @@
     'wss://test.mosquitto.org:8081/mqtt'
   ];
   const TOPIC_PREFIX = 'bbr_online_v2/';
+  const TEXT_ENCODER = new TextEncoder();
+  const TEXT_DECODER = new TextDecoder();
 
   // Pure-JS Minimal MQTT 3.1.1 over WebSocket Client (Zero External CDN, Fragment-Safe)
   class MiniMQTT {
@@ -24,7 +26,7 @@
     }
 
     static encodeStr(str) {
-      const bytes = new TextEncoder().encode(str);
+      const bytes = TEXT_ENCODER.encode(str);
       const out = new Uint8Array(2 + bytes.length);
       out[0] = (bytes.length >> 8) & 0xff;
       out[1] = bytes.length & 0xff;
@@ -123,10 +125,10 @@
             } else if (type === 3) { // PUBLISH
               const qos = (buf[pos] >> 1) & 0x03;
               const tLen = (buf[bodyStart] << 8) | buf[bodyStart + 1];
-              const topic = new TextDecoder().decode(buf.subarray(bodyStart + 2, bodyStart + 2 + tLen));
+              const topic = TEXT_DECODER.decode(buf.subarray(bodyStart + 2, bodyStart + 2 + tLen));
               let msgStart = bodyStart + 2 + tLen;
               if (qos > 0) msgStart += 2;
-              const text = new TextDecoder().decode(buf.subarray(msgStart, bodyEnd));
+              const text = TEXT_DECODER.decode(buf.subarray(msgStart, bodyEnd));
               if (this.onMessage) this.onMessage(topic, text);
             } else if (type === 9) { // SUBACK (subscription confirmed by broker)
               if (this.onSubAck) this.onSubAck();
@@ -177,9 +179,9 @@
     publish(topic, obj) {
       if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
       // Avoid queuing stale bursts if WebSocket send buffer is temporarily congested
-      if (this.ws.bufferedAmount > 32768 && (obj.type === 'state' || obj.type === 'ai_state')) return;
+      if (this.ws.bufferedAmount > 8192 && (obj.type === 'state' || obj.type === 'ai_state')) return;
       const tBytes = MiniMQTT.encodeStr(topic);
-      const pBytes = new TextEncoder().encode(JSON.stringify(obj));
+      const pBytes = TEXT_ENCODER.encode(JSON.stringify(obj));
       const body = MiniMQTT.concat([tBytes, pBytes]);
       const rem = MiniMQTT.encodeRemLen(body.length);
       const pkt = MiniMQTT.concat([new Uint8Array([0x30]), rem, body]);
@@ -449,7 +451,6 @@
       } else if (data.type === 'player_update' && data.player && mp.players[data.from]) {
         mp.players[data.from] = { ...mp.players[data.from], ...data.player, id: data.from, isHost: false };
         BBR.broadcastMP({ type: 'lobby_sync', players: mp.players, mode: mp.gameMode });
-        BBR.updateLobbyModeUI();
         BBR.updateLobbyModeUI();
         BBR.renderLobbyPlayers();
       } else if (data.type === 'leave') {
