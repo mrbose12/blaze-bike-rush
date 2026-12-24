@@ -101,6 +101,8 @@
     lastMpSync: 0,
     lastAiMpSync: 0,
     lastSpatialAudioSync: 0,
+    lastHudSync: 0,
+    hudCache: {},
     countdownStartTimer: null,
     countdownInterval: null,
     rainState: { active: false, nextToggleTimer: 18, drops: [], thunderFlash: 0, nextThunderTimer: 4, thunderBolt: null },
@@ -1372,11 +1374,13 @@
     el.classList.toggle('urgent', !!isUrgent);
     el.style.transition = 'none';
     el.style.opacity = isUrgent ? '1' : '0.94';
-    void el.offsetWidth;
-    el.style.transition = isUrgent ? 'opacity 0.36s ease-out' : 'opacity 0.48s ease-out';
-    koFlashTimer = setTimeout(() => {
-      if (el) el.style.opacity = '0';
-    }, isUrgent ? 150 : 170);
+    requestAnimationFrame(() => {
+      if (!el) return;
+      el.style.transition = isUrgent ? 'opacity 0.36s ease-out' : 'opacity 0.48s ease-out';
+      koFlashTimer = setTimeout(() => {
+        if (el) el.style.opacity = '0';
+      }, isUrgent ? 150 : 170);
+    });
   }
 
   function clearKnockoutWarnFlash() {
@@ -1864,7 +1868,7 @@
     if (st.countdownStartTimer) { clearTimeout(st.countdownStartTimer); st.countdownStartTimer = null; }
     if (st.countdownInterval) { clearInterval(st.countdownInterval); st.countdownInterval = null; }
     if (BBR.mp) { BBR.mp.seq = 0; BBR.mp.aiSeq = 0; }
-    st.lastMpSync = 0; st.lastAiMpSync = 0; st.lastSpatialAudioSync = 0;
+    st.lastMpSync = 0; st.lastAiMpSync = 0; st.lastSpatialAudioSync = 0; st.lastHudSync = 0; st.hudCache = {};
     st.raceElapsed = 0; st.postFinishWaitTimer = 0; st.postFinishMinDelay = 0; st.allDoneFinishDelay = -1; st.currentZoneIdx = 0; st.roadCoinsEarned = 0; st.kickHits = 0; st.screenShake = 0;
 
     st.spectateTargetId = null;
@@ -2197,41 +2201,43 @@
     const packetAgeSec = (performance.now() - r.netLastUpdate) / 1000;
     const maxDistCap = (st.mode === 'knockout') ? (BBR.KNOCKOUT_CONFIG.trackLength + 120) : (r.finished ? (BBR.RACE_DISTANCE + 62) : BBR.RACE_DISTANCE);
 
-    const spdAlpha = 1 - Math.exp(-10 * dt);
+    // Smooth speed blending so brief mobile network jitter never causes sudden speed jumps
+    const spdAlpha = 1 - Math.exp(-6.5 * dt);
     r.speed += (r.netTargetSpeed - r.speed) * spdAlpha;
 
-    if (packetAgeSec < 0.45 && !r.crashed && r.netTargetSpeed > 0.5) {
+    // Extended coasting window (0.85s) prevents bike pausing during 4G/5G ping spikes
+    if (packetAgeSec < 0.85 && !r.crashed && r.netTargetSpeed > 0.5) {
       r.netTargetDist = Math.min(maxDistCap, r.netTargetDist + r.netTargetSpeed * dt);
     }
 
-    // Velocity-matched forward motion + soft spring correction (never jerks backwards on normal jitter!)
-    const baseStep = (!r.crashed && packetAgeSec < 0.7) ? (r.speed * dt) : 0;
+    // Velocity-matched forward motion + soft spring blending (zero rubber-banding / leaping)
+    const baseStep = (!r.crashed && packetAgeSec < 1.05) ? (r.speed * dt) : 0;
     const predictedDist = Math.min(maxDistCap, r.dist + baseStep);
     const errDist = r.netTargetDist - predictedDist;
 
-    if (Math.abs(errDist) > 85) {
+    if (Math.abs(errDist) > 90) {
       r.dist = r.netTargetDist;
     } else if (errDist >= 0) {
-      r.dist = predictedDist + errDist * (1 - Math.exp(-9.5 * dt));
-    } else if (errDist > -10) {
-      // Slight network delay: ease forward pace smoothly instead of snapping bike backwards
-      const gentleHold = Math.max(-baseStep * 0.65, errDist * (1 - Math.exp(-4.5 * dt)));
+      r.dist = predictedDist + errDist * (1 - Math.exp(-4.2 * dt));
+    } else if (errDist > -12) {
+      // Slight network delay: ease forward pace gently instead of snapping bike backwards
+      const gentleHold = Math.max(-baseStep * 0.55, errDist * (1 - Math.exp(-3.2 * dt)));
       r.dist = Math.max(r.dist, predictedDist + gentleHold);
     } else {
-      // Large behind gap (>10m, e.g. crash/reset): converge cleanly
-      r.dist = predictedDist + errDist * (1 - Math.exp(-8.5 * dt));
+      // Large behind gap (>12m, e.g. crash/reset): converge smoothly
+      r.dist = predictedDist + errDist * (1 - Math.exp(-5.5 * dt));
     }
 
     // Smooth lateral tracking (briefly paused during local kick-knockback lock so kicked friend stays pushed)
     if (r.netLaneLockTimer <= 0) {
-      const laneAlpha = 1 - Math.exp(-11.5 * dt);
+      const laneAlpha = 1 - Math.exp(-8.5 * dt);
       r.laneX += (r.netTargetLaneX - r.laneX) * laneAlpha;
     }
     r.laneX = Math.max(-0.92, Math.min(0.92, r.laneX));
 
     // Use explicit sender leanAngle instead of noisy laneX derivative -> eliminates skidding wobble!
     const targetLean = r.finished ? 0 : Math.max(-0.16, Math.min(0.16, r.netTargetLean || 0));
-    r.leanAngle += (targetLean - r.leanAngle) * Math.min(1, 11 * dt);
+    r.leanAngle += (targetLean - r.leanAngle) * Math.min(1, 9.5 * dt);
   }
 
   BBR.applyRemoteState = function (peerId, s) {
@@ -4028,12 +4034,12 @@
     }
 
     // Compact MP State Sync (58ms cadence = ~17Hz, ~60% smaller JSON -> zero MQTT broker burst lag!)
-    if (BBR.mp.active && st.localRacer && now - st.lastMpSync >= 58) {
+    if (BBR.mp.active && st.localRacer && now - st.lastMpSync >= 75) {
       sendLocalStateNow();
     }
 
     // Host-Authoritative AI Bot Sync (65ms cadence so AI bots appear in the exact same position on all phones!)
-    if (BBR.mp.active && BBR.mp.isHost && st.raceStarted && now - st.lastAiMpSync >= 75) {
+    if (BBR.mp.active && BBR.mp.isHost && st.raceStarted && now - st.lastAiMpSync >= 95) {
       const aiRacers = st.racers.filter(x => x.isAI);
       if (aiRacers.length > 0) {
         st.lastAiMpSync = now;
@@ -4118,8 +4124,26 @@
       BBR.sfx.updateConstructionSpatial(0, 0);
     }
 
-    // Update HUD
-    if (st.localRacer) {
+    // Update HUD (Throttled to ~18Hz with DOM caching to eliminate Knockout & mobile layout stutter)
+    if (st.localRacer && (now - st.lastHudSync >= 55)) {
+      st.lastHudSync = now;
+      const hc = st.hudCache;
+      const setTxt = (id, val) => {
+        const s = String(val);
+        if (hc[id] !== s) {
+          hc[id] = s;
+          const el = document.getElementById(id);
+          if (el) el.textContent = s;
+        }
+      };
+      const setCls = (id, cls) => {
+        const k = id + '__cls';
+        if (hc[k] !== cls) {
+          hc[k] = cls;
+          const el = document.getElementById(id);
+          if (el) el.className = cls;
+        }
+      };
       const sorted = [...st.racers].sort((a, b) => {
         if (st.mode === 'knockout') {
           const aOut = a.eliminated || a.busted;
@@ -4166,30 +4190,24 @@
         const isLocalElim = !!(st.localRacer.eliminated || st.localRacer.busted);
         const isLastPlace = !isLocalElim && aliveCount > 1 && pos === aliveCount;
 
-        if (rEl) {
-          rEl.textContent = ko.winnerId
-            ? '👑 KNOCKOUT COMPLETE'
-            : (aliveCount <= 2 ? 'FINAL ROUND • KNOCKOUT IN' : `ROUND ${ko.round} • KNOCKOUT IN`);
-        }
-        if (tEl) {
-          const dispSec = ko.winnerId ? '0' : (isWarn ? String(Math.max(1, Math.ceil(ko.timeLeft))) : `${Math.ceil(ko.timeLeft)}s`);
-          tEl.textContent = dispSec;
-          tEl.className = `font-arcade font-black tracking-wider leading-none ${isWarn ? 'text-2xl sm:text-3xl text-rose-300' : 'text-xl sm:text-2xl text-amber-200'}`;
-        }
-        if (sEl) {
-          if (ko.winnerId) {
-            sEl.textContent = st.localRacer.id === ko.winnerId ? '👑 YOU ARE CHAMPION!' : '🏁 MATCH FINISHED';
-            sEl.className = 'font-arcade text-[9px] font-black tracking-wider text-amber-300 mt-0.5';
-          } else if (isLocalElim) {
-            sEl.textContent = '💀 KNOCKED OUT • SPECTATING';
-            sEl.className = 'font-arcade text-[9px] font-black tracking-wider text-rose-300 mt-0.5';
-          } else if (isLastPlace) {
-            sEl.textContent = '⚠️ DANGER — LAST PLACE!';
-            sEl.className = 'font-arcade text-[9px] font-black tracking-wider text-rose-300 mt-0.5 animate-pulse';
-          } else {
-            sEl.textContent = `✓ SAFE (${['1ST', '2ND', '3RD'][pos - 1] || pos} OF ${aliveCount})`;
-            sEl.className = 'font-arcade text-[9px] font-black tracking-wider text-emerald-300 mt-0.5';
-          }
+        setTxt('hud-ko-round-label', ko.winnerId
+          ? '👑 KNOCKOUT COMPLETE'
+          : (aliveCount <= 2 ? 'FINAL ROUND • KNOCKOUT IN' : `ROUND ${ko.round} • KNOCKOUT IN`));
+        const dispSec = ko.winnerId ? '0' : (isWarn ? String(Math.max(1, Math.ceil(ko.timeLeft))) : `${Math.ceil(ko.timeLeft)}s`);
+        setTxt('hud-ko-timer', dispSec);
+        setCls('hud-ko-timer', `font-arcade font-black tracking-wider leading-none ${isWarn ? 'text-2xl sm:text-3xl text-rose-300' : 'text-xl sm:text-2xl text-amber-200'}`);
+        if (ko.winnerId) {
+          setTxt('hud-ko-status', st.localRacer.id === ko.winnerId ? '👑 YOU ARE CHAMPION!' : '🏁 MATCH FINISHED');
+          setCls('hud-ko-status', 'font-arcade text-[9px] font-black tracking-wider text-amber-300 mt-0.5');
+        } else if (isLocalElim) {
+          setTxt('hud-ko-status', '💀 KNOCKED OUT • SPECTATING');
+          setCls('hud-ko-status', 'font-arcade text-[9px] font-black tracking-wider text-rose-300 mt-0.5');
+        } else if (isLastPlace) {
+          setTxt('hud-ko-status', '⚠️ DANGER — LAST PLACE!');
+          setCls('hud-ko-status', 'font-arcade text-[9px] font-black tracking-wider text-rose-300 mt-0.5 animate-pulse');
+        } else {
+          setTxt('hud-ko-status', `✓ SAFE (${['1ST', '2ND', '3RD'][pos - 1] || pos} OF ${aliveCount})`);
+          setCls('hud-ko-status', 'font-arcade text-[9px] font-black tracking-wider text-emerald-300 mt-0.5');
         }
         if (boxEl) {
           boxEl.classList.toggle('ko-warn', isWarn);
