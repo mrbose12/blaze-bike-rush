@@ -6,15 +6,11 @@
   const CUSTOM_AUDIO_FILES = {
     bgm:     { file: 'audio/bgm.mp3',      loop: true,  vol: 0.02 },
     menuBgm: { file: 'audio/menu_bgm.mp3', loop: true,  vol: 0.14 },
-    rain:    { file: 'audio/rain.mp3',     loop: true,  vol: 0.45 },
-    siren:   { file: 'audio/siren.mp3',    loop: true,  vol: 0.72 },
     horn:    { file: 'audio/horn.mp3',     loop: false, vol: 0.85 },
     laugh:   { file: 'audio/laugh.mp3',    loop: false, vol: 0.90 },
     crash:   { file: 'audio/crash.mp3',    loop: false, vol: 0.92 },
-    nitro:   { file: 'audio/nitro.mp3',    loop: false, vol: 0.82 },
     kick:    { file: 'audio/kick.mp3',     loop: false, vol: 0.70 },
     coin:    { file: 'audio/coin.mp3',     loop: false, vol: 0.07 },
-    pickup:  { file: 'audio/pickup.mp3',   loop: false, vol: 0.82 },
     busted:  { file: 'audio/busted.mp3',   loop: false, vol: 0.95 },
     finish:  { file: 'audio/finish.mp3',   loop: false, vol: 0.92 }
   };
@@ -90,7 +86,8 @@
         const onReady = () => {
           entry.ready = true;
           // Pre-warm reusable 3-slot pool only after the file is confirmed present
-          if (!cfg.loop && !entry.poolBuilt) {
+          const isFileProto = (window.location && window.location.protocol === 'file:');
+          if (!cfg.loop && !entry.poolBuilt && isFileProto) {
             entry.poolBuilt = true;
             entry.pool = [entry.el];
             for (let i = 1; i < 3; i++) {
@@ -105,18 +102,21 @@
             }
           }
         };
-        try {
-          const el = new Audio();
-          el.preload = 'auto';
-          el.loop = !!cfg.loop;
-          el.volume = cfg.vol;
-          el.addEventListener('canplaythrough', onReady, { once: true });
-          el.addEventListener('loadeddata', onReady, { once: true });
-          el.addEventListener('error', () => { entry.ready = false; entry.failed = true; }, { once: true });
-          el.src = cfg.file;
-          entry.el = el;
-        } catch (e) {
-          entry.ready = false;
+        const isFileProto = (window.location && window.location.protocol === 'file:');
+        if (cfg.loop || isFileProto) {
+          try {
+            const el = new Audio();
+            el.preload = 'auto';
+            el.loop = !!cfg.loop;
+            el.volume = cfg.vol;
+            el.addEventListener('canplaythrough', onReady, { once: true });
+            el.addEventListener('loadeddata', onReady, { once: true });
+            el.addEventListener('error', () => { entry.ready = false; entry.failed = true; }, { once: true });
+            el.src = cfg.file;
+            entry.el = el;
+          } catch (e) {
+            entry.ready = false;
+          }
         }
         this.custom[key] = entry;
       });
@@ -243,7 +243,11 @@
       if (!this.ctx) {
         const AC = window.AudioContext || window.webkitAudioContext;
         if (AC) {
-          this.ctx = new AC();
+          try {
+            this.ctx = new AC({ latencyHint: 'playback' });
+          } catch (e) {
+            this.ctx = new AC();
+          }
           this._setupSpatialBus();
         }
       }
