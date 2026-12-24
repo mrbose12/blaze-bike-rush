@@ -413,15 +413,24 @@
       return;
     }
     if (data.type === 'ko_sync' && !mp.isHost) {
-      if (BBR.applyRemoteKnockoutSync) BBR.applyRemoteKnockoutSync(data);
+      const sender = mp.players[data.from];
+      if (!sender || sender.isHost) {
+        if (BBR.applyRemoteKnockoutSync) BBR.applyRemoteKnockoutSync(data);
+      }
       return;
     }
     if (data.type === 'ko_elim' && !mp.isHost) {
-      if (BBR.applyRemoteKnockoutElim) BBR.applyRemoteKnockoutElim(data);
+      const sender = mp.players[data.from];
+      if (!sender || sender.isHost) {
+        if (BBR.applyRemoteKnockoutElim) BBR.applyRemoteKnockoutElim(data);
+      }
       return;
     }
     if (data.type === 'ko_win' && !mp.isHost) {
-      if (BBR.applyRemoteKnockoutWin) BBR.applyRemoteKnockoutWin(data);
+      const sender = mp.players[data.from];
+      if (!sender || sender.isHost) {
+        if (BBR.applyRemoteKnockoutWin) BBR.applyRemoteKnockoutWin(data);
+      }
       return;
     }
     if (data.type === 'race_exit') {

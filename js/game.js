@@ -2389,9 +2389,28 @@
     if (!winner || st.knockout.winnerId) return;
     st.knockout.winnerId = winner.id;
     winner.elimPlace = 1;
+    winner.eliminated = false;
+    winner.busted = false;
     winner.finished = true;
     winner.finishTime = st.raceElapsed;
     winner.nitroActive = false;
+
+    // Ensure all non-champion riders are consistently marked out so clients never linger
+    let nextPlace = st.racers.length;
+    st.racers.forEach(r => {
+      if (r.id === winner.id) return;
+      r.eliminated = true;
+      r.busted = true;
+      r.speed = 0;
+      r.nitroActive = false;
+      if (!r.elimPlace) {
+        r.elimPlace = Math.max(2, nextPlace--);
+      }
+      if (!st.knockout.elimOrder.includes(r.id)) {
+        st.knockout.elimOrder.push(r.id);
+      }
+    });
+
     clearKnockoutWarnFlash();
 
     spawnScreenCornerCelebration(true);
@@ -2411,11 +2430,11 @@
     } else if (BBR.sfx && typeof BBR.sfx.playFinishFireworks === 'function') {
       BBR.sfx.playFinishFireworks(0);
     }
-    st.allDoneFinishDelay = 2.4;
+    st.allDoneFinishDelay = 1.6;
   }
 
   BBR.applyRemoteKnockoutSync = function (msg) {
-    if (!st.raceRunning || st.mode !== 'knockout' || !msg) return;
+    if (!st.raceRunning || st.raceFinished || st.knockout.winnerId || st.mode !== 'knockout' || !msg) return;
     const ko = st.knockout;
     if (typeof msg.r === 'number' && msg.r >= ko.round) {
       ko.round = msg.r;
@@ -2428,10 +2447,16 @@
   };
 
   BBR.applyRemoteKnockoutElim = function (msg) {
-    if (!st.raceRunning || st.mode !== 'knockout' || !msg) return;
+    if (!st.raceRunning || st.raceFinished || st.mode !== 'knockout' || !msg) return;
     const victim = st.racers.find(x => x.id === msg.victimId);
     if (victim && !victim.eliminated) {
       applyKnockoutElimination(victim, msg.elimPlace || 4);
+    }
+    if (Array.isArray(msg.elimIds)) {
+      msg.elimIds.forEach((eid, idx) => {
+        const r = st.racers.find(x => x.id === eid);
+        if (r && !r.eliminated) applyKnockoutElimination(r, idx + 2);
+      });
     }
     if (typeof msg.nextRound === 'number') st.knockout.round = msg.nextRound;
     if (typeof msg.nextTime === 'number') {
@@ -2443,12 +2468,21 @@
 
   BBR.applyRemoteKnockoutWin = function (msg) {
     if (!st.raceRunning || st.mode !== 'knockout' || !msg) return;
+    if (Array.isArray(msg.elimIds)) {
+      msg.elimIds.forEach((eid, idx) => {
+        const r = st.racers.find(x => x.id === eid);
+        if (r && !r.eliminated) applyKnockoutElimination(r, idx + 2);
+      });
+    }
     if (msg.lastVictimId) {
       const lv = st.racers.find(x => x.id === msg.lastVictimId);
       if (lv && !lv.eliminated) applyKnockoutElimination(lv, 2);
     }
     const winner = st.racers.find(x => x.id === msg.winnerId);
-    if (winner) crownKnockoutChampion(winner);
+    if (winner) {
+      crownKnockoutChampion(winner);
+      if (st.allDoneFinishDelay > 1.6) st.allDoneFinishDelay = 1.6;
+    }
   };
 
   function markRemoteRacerDeparted(peerId, toastVerb) {
@@ -3802,7 +3836,7 @@
               const champ = remaining[0] || victim;
               crownKnockoutChampion(champ);
               if (BBR.mp.active) {
-                BBR.broadcastMP({ type: 'ko_win', winnerId: champ.id, lastVictimId: victim.id });
+                BBR.broadcastMP({ type: 'ko_win', winnerId: champ.id, lastVictimId: victim.id, elimIds: [...ko.elimOrder] });
               }
             } else {
               ko.round++;
@@ -3815,6 +3849,7 @@
                   type: 'ko_elim',
                   victimId: victim.id,
                   elimPlace,
+                  elimIds: [...ko.elimOrder],
                   nextRound: ko.round,
                   nextTime: nextDur
                 });
