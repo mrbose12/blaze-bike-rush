@@ -1243,7 +1243,7 @@
       return g;
     }
 
-    // 1. 🛢️ OIL SLICK DROP — Wet liquid splash + bubbly slippery glug-bloop
+    // 1. 🛢️ OIL SLICK DROP — Crisp metallic valve snap + pressurized liquid spray + glossy glug
     skillOil(pan = 0, volScale = 1.0) {
       if (this.muted) return;
       this.init();
@@ -1253,33 +1253,45 @@
         const dest = this._createSpatialDest(pan, volScale);
         if (!dest) return;
 
-        // Wet splash noise burst
+        // Layer 1: Crisp metallic valve-latch click (instant transient punch)
+        const click = this.ctx.createOscillator();
+        const clickG = this.ctx.createGain();
+        click.type = 'square';
+        click.frequency.setValueAtTime(2400, now);
+        click.frequency.exponentialRampToValueAtTime(420, now + 0.032);
+        clickG.gain.setValueAtTime(0.001, now);
+        clickG.gain.linearRampToValueAtTime(0.26, now + 0.003);
+        clickG.gain.exponentialRampToValueAtTime(0.001, now + 0.036);
+        click.connect(clickG); clickG.connect(dest);
+        click.start(now); click.stop(now + 0.04);
+
+        // Layer 2: Pressurized wet spray hiss (crisp high-mid splash)
         const nBuf = this._getSfxNoiseBuffer();
         if (nBuf) {
           const nSrc = this.ctx.createBufferSource();
           nSrc.buffer = nBuf;
-          const flt = this.ctx.createBiquadFilter();
-          flt.type = 'bandpass';
-          flt.Q.value = 1.6;
-          flt.frequency.setValueAtTime(680, now);
-          flt.frequency.exponentialRampToValueAtTime(175, now + 0.30);
+          const bp = this.ctx.createBiquadFilter();
+          bp.type = 'bandpass';
+          bp.Q.value = 1.4;
+          bp.frequency.setValueAtTime(2100, now + 0.015);
+          bp.frequency.exponentialRampToValueAtTime(420, now + 0.34);
           const ng = this.ctx.createGain();
-          ng.gain.setValueAtTime(0.001, now);
-          ng.gain.linearRampToValueAtTime(0.32, now + 0.025);
-          ng.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
-          nSrc.connect(flt); flt.connect(ng); ng.connect(dest);
-          nSrc.start(now); nSrc.stop(now + 0.36);
+          ng.gain.setValueAtTime(0.001, now + 0.015);
+          ng.gain.linearRampToValueAtTime(0.38, now + 0.035);
+          ng.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+          nSrc.connect(bp); bp.connect(ng); ng.connect(dest);
+          nSrc.start(now + 0.015); nSrc.stop(now + 0.38);
         }
 
-        // Bubbly liquid glug drops
-        [[460, 150, 0.0, 0.14], [350, 115, 0.08, 0.15], [290, 82, 0.16, 0.18]].forEach(([f0, f1, off, dur]) => {
+        // Layer 3: Glossy slippery bubble-glug drops
+        [[620, 170, 0.02, 0.13], [480, 130, 0.09, 0.14], [380, 95, 0.16, 0.16]].forEach(([f0, f1, off, dur]) => {
           const osc = this.ctx.createOscillator();
           const g = this.ctx.createGain();
           osc.type = 'sine';
           osc.frequency.setValueAtTime(f0, now + off);
           osc.frequency.exponentialRampToValueAtTime(f1, now + off + dur);
           g.gain.setValueAtTime(0.001, now + off);
-          g.gain.linearRampToValueAtTime(0.28, now + off + 0.02);
+          g.gain.linearRampToValueAtTime(0.30, now + off + 0.012);
           g.gain.exponentialRampToValueAtTime(0.001, now + off + dur);
           osc.connect(g); g.connect(dest);
           osc.start(now + off); osc.stop(now + off + dur + 0.02);
@@ -1287,7 +1299,7 @@
       } catch (e) {}
     }
 
-    // 2. ⚙️ SPIKE STRIP — Sharp metallic steel scatter + clinking spikes hitting asphalt
+    // 2. ⚙️ SPIKE STRIP — Crispy spring-loaded steel clank + razor spike clatter + spark hiss
     skillSpikes(pan = 0, volScale = 1.0) {
       if (this.muted) return;
       this.init();
@@ -1297,40 +1309,52 @@
         const dest = this._createSpatialDest(pan, volScale);
         if (!dest) return;
 
-        // Crisp metallic scrape burst
+        // Layer 1: Mechanical dispenser punch thud
+        const thud = this.ctx.createOscillator();
+        const thudG = this.ctx.createGain();
+        thud.type = 'triangle';
+        thud.frequency.setValueAtTime(240, now);
+        thud.frequency.exponentialRampToValueAtTime(65, now + 0.08);
+        thudG.gain.setValueAtTime(0.001, now);
+        thudG.gain.linearRampToValueAtTime(0.34, now + 0.005);
+        thudG.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+        thud.connect(thudG); thudG.connect(dest);
+        thud.start(now); thud.stop(now + 0.10);
+
+        // Layer 2: High-frequency metallic scrape & asphalt spark hiss
         const nBuf = this._getSfxNoiseBuffer();
         if (nBuf) {
           const nSrc = this.ctx.createBufferSource();
           nSrc.buffer = nBuf;
           const hp = this.ctx.createBiquadFilter();
           hp.type = 'highpass';
-          hp.frequency.value = 2600;
+          hp.frequency.value = 3400;
           const ng = this.ctx.createGain();
           ng.gain.setValueAtTime(0.001, now);
-          ng.gain.linearRampToValueAtTime(0.26, now + 0.015);
-          ng.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+          ng.gain.linearRampToValueAtTime(0.32, now + 0.012);
+          ng.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
           nSrc.connect(hp); hp.connect(ng); ng.connect(dest);
-          nSrc.start(now); nSrc.stop(now + 0.26);
+          nSrc.start(now); nSrc.stop(now + 0.30);
         }
 
-        // Rapid staggered steel spike pings
-        [1480, 2140, 1790, 2650, 3180].forEach((freq, idx) => {
-          const off = idx * 0.036;
+        // Layer 3: Rapid crispy razor-steel pings bouncing on tarmac
+        [2150, 3120, 2580, 3840, 2920, 4350].forEach((freq, idx) => {
+          const off = 0.015 + idx * 0.032;
           const osc = this.ctx.createOscillator();
           const g = this.ctx.createGain();
           osc.type = idx % 2 === 0 ? 'square' : 'triangle';
           osc.frequency.setValueAtTime(freq, now + off);
-          osc.frequency.exponentialRampToValueAtTime(freq * 0.62, now + off + 0.085);
+          osc.frequency.exponentialRampToValueAtTime(freq * 0.58, now + off + 0.075);
           g.gain.setValueAtTime(0.001, now + off);
-          g.gain.linearRampToValueAtTime(0.20, now + off + 0.006);
-          g.gain.exponentialRampToValueAtTime(0.001, now + off + 0.095);
+          g.gain.linearRampToValueAtTime(0.22, now + off + 0.004);
+          g.gain.exponentialRampToValueAtTime(0.001, now + off + 0.085);
           osc.connect(g); g.connect(dest);
-          osc.start(now + off); osc.stop(now + off + 0.105);
+          osc.start(now + off); osc.stop(now + off + 0.095);
         });
       } catch (e) {}
     }
 
-    // 3. ⚡ EMP SHOCKWAVE — Deep electromagnetic bass drop + high-voltage electric arc zap
+    // 3. ⚡ EMP SHOCKWAVE — High-tech charge zip + deep sub-bass boom + crisp electric crackle
     skillEmp(pan = 0, volScale = 1.0) {
       if (this.muted) return;
       this.init();
@@ -1340,55 +1364,71 @@
         const dest = this._createSpatialDest(pan, volScale);
         if (!dest) return;
 
-        // Deep electromagnetic sub-bass drop
+        // Layer 1: Ultra-fast 70ms high-tech charge-up zip
+        const zip = this.ctx.createOscillator();
+        const zipG = this.ctx.createGain();
+        zip.type = 'sine';
+        zip.frequency.setValueAtTime(420, now);
+        zip.frequency.exponentialRampToValueAtTime(2800, now + 0.075);
+        zipG.gain.setValueAtTime(0.001, now);
+        zipG.gain.linearRampToValueAtTime(0.28, now + 0.055);
+        zipG.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
+        zip.connect(zipG); zipG.connect(dest);
+        zip.start(now); zip.stop(now + 0.09);
+
+        const tBoom = now + 0.065;
+
+        // Layer 2: Punchy electromagnetic sub-bass drop
         const sub = this.ctx.createOscillator();
         const subG = this.ctx.createGain();
         sub.type = 'sine';
-        sub.frequency.setValueAtTime(175, now);
-        sub.frequency.exponentialRampToValueAtTime(36, now + 0.46);
-        subG.gain.setValueAtTime(0.001, now);
-        subG.gain.linearRampToValueAtTime(0.42, now + 0.02);
-        subG.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
+        sub.frequency.setValueAtTime(210, tBoom);
+        sub.frequency.exponentialRampToValueAtTime(34, tBoom + 0.44);
+        subG.gain.setValueAtTime(0.001, tBoom);
+        subG.gain.linearRampToValueAtTime(0.52, tBoom + 0.012);
+        subG.gain.exponentialRampToValueAtTime(0.001, tBoom + 0.46);
         sub.connect(subG); subG.connect(dest);
-        sub.start(now); sub.stop(now + 0.50);
+        sub.start(tBoom); sub.stop(tBoom + 0.48);
 
-        // High-voltage electric zap sweep
+        // Layer 3: Sharp electric arc discharge sweep
         const zap = this.ctx.createOscillator();
         const zapFlt = this.ctx.createBiquadFilter();
         const zapG = this.ctx.createGain();
         zap.type = 'sawtooth';
-        zap.frequency.setValueAtTime(1920, now);
-        zap.frequency.exponentialRampToValueAtTime(140, now + 0.34);
+        zap.frequency.setValueAtTime(2400, tBoom);
+        zap.frequency.exponentialRampToValueAtTime(160, tBoom + 0.32);
         zapFlt.type = 'bandpass';
-        zapFlt.frequency.setValueAtTime(1600, now);
-        zapFlt.frequency.exponentialRampToValueAtTime(320, now + 0.34);
-        zapFlt.Q.value = 1.8;
-        zapG.gain.setValueAtTime(0.001, now);
-        zapG.gain.linearRampToValueAtTime(0.32, now + 0.012);
-        zapG.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+        zapFlt.frequency.setValueAtTime(2100, tBoom);
+        zapFlt.frequency.exponentialRampToValueAtTime(380, tBoom + 0.32);
+        zapFlt.Q.value = 2.2;
+        zapG.gain.setValueAtTime(0.001, tBoom);
+        zapG.gain.linearRampToValueAtTime(0.36, tBoom + 0.008);
+        zapG.gain.exponentialRampToValueAtTime(0.001, tBoom + 0.34);
         zap.connect(zapFlt); zapFlt.connect(zapG); zapG.connect(dest);
-        zap.start(now); zap.stop(now + 0.38);
+        zap.start(tBoom); zap.stop(tBoom + 0.36);
 
-        // Electric crackle burst
+        // Layer 4: Crisp high-voltage crackle bursts
         const nBuf = this._getSfxNoiseBuffer();
         if (nBuf) {
-          const nSrc = this.ctx.createBufferSource();
-          nSrc.buffer = nBuf;
-          const bp = this.ctx.createBiquadFilter();
-          bp.type = 'bandpass';
-          bp.frequency.value = 2400;
-          bp.Q.value = 2.0;
-          const ng = this.ctx.createGain();
-          ng.gain.setValueAtTime(0.001, now);
-          ng.gain.linearRampToValueAtTime(0.24, now + 0.01);
-          ng.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
-          nSrc.connect(bp); bp.connect(ng); ng.connect(dest);
-          nSrc.start(now); nSrc.stop(now + 0.24);
+          [0, 0.07, 0.15].forEach((off, idx) => {
+            const nSrc = this.ctx.createBufferSource();
+            nSrc.buffer = nBuf;
+            const bp = this.ctx.createBiquadFilter();
+            bp.type = 'bandpass';
+            bp.frequency.value = 3200 + idx * 700;
+            bp.Q.value = 2.4;
+            const ng = this.ctx.createGain();
+            ng.gain.setValueAtTime(0.001, tBoom + off);
+            ng.gain.linearRampToValueAtTime(0.30 - idx * 0.06, tBoom + off + 0.006);
+            ng.gain.exponentialRampToValueAtTime(0.001, tBoom + off + 0.075);
+            nSrc.connect(bp); bp.connect(ng); ng.connect(dest);
+            nSrc.start(tBoom + off); nSrc.stop(tBoom + off + 0.085);
+          });
         }
       } catch (e) {}
     }
 
-    // 4. 🛡️ DEMON RAM SHIELD — Heavy armored power-up roar + resonant energy barrier chord (DANGER CUE!)
+    // 4. 🛡️ DEMON RAM SHIELD — Curved Neon Barricade Power-Up Slam + Plasma Hum + Lock-In Chime
     skillShield(pan = 0, volScale = 1.0) {
       if (this.muted) return;
       this.init();
@@ -1398,44 +1438,56 @@
         const dest = this._createSpatialDest(pan, volScale);
         if (!dest) return;
 
-        // Heavy armored power-up roar sweep
+        // Layer 1: Heavy neon barricade slam transient
+        const slam = this.ctx.createOscillator();
+        const slamG = this.ctx.createGain();
+        slam.type = 'triangle';
+        slam.frequency.setValueAtTime(190, now);
+        slam.frequency.exponentialRampToValueAtTime(48, now + 0.16);
+        slamG.gain.setValueAtTime(0.001, now);
+        slamG.gain.linearRampToValueAtTime(0.46, now + 0.008);
+        slamG.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+        slam.connect(slamG); slamG.connect(dest);
+        slam.start(now); slam.stop(now + 0.20);
+
+        // Layer 2: Resonant plasma energy barrier sweep
         const roar = this.ctx.createOscillator();
         const roarFlt = this.ctx.createBiquadFilter();
         const roarG = this.ctx.createGain();
         roar.type = 'sawtooth';
-        roar.frequency.setValueAtTime(105, now);
-        roar.frequency.exponentialRampToValueAtTime(220, now + 0.24);
-        roar.frequency.exponentialRampToValueAtTime(155, now + 0.58);
+        roar.frequency.setValueAtTime(115, now);
+        roar.frequency.exponentialRampToValueAtTime(245, now + 0.22);
+        roar.frequency.exponentialRampToValueAtTime(165, now + 0.54);
         roarFlt.type = 'lowpass';
-        roarFlt.Q.value = 2.6;
-        roarFlt.frequency.setValueAtTime(280, now);
-        roarFlt.frequency.exponentialRampToValueAtTime(1750, now + 0.24);
-        roarFlt.frequency.exponentialRampToValueAtTime(520, now + 0.58);
+        roarFlt.Q.value = 3.2;
+        roarFlt.frequency.setValueAtTime(340, now);
+        roarFlt.frequency.exponentialRampToValueAtTime(2400, now + 0.22);
+        roarFlt.frequency.exponentialRampToValueAtTime(680, now + 0.54);
         roarG.gain.setValueAtTime(0.001, now);
-        roarG.gain.linearRampToValueAtTime(0.36, now + 0.04);
-        roarG.gain.setValueAtTime(0.28, now + 0.34);
-        roarG.gain.exponentialRampToValueAtTime(0.001, now + 0.62);
+        roarG.gain.linearRampToValueAtTime(0.36, now + 0.025);
+        roarG.gain.setValueAtTime(0.28, now + 0.30);
+        roarG.gain.exponentialRampToValueAtTime(0.001, now + 0.58);
         roar.connect(roarFlt); roarFlt.connect(roarG); roarG.connect(dest);
-        roar.start(now); roar.stop(now + 0.64);
+        roar.start(now); roar.stop(now + 0.60);
 
-        // Bright metallic energy shield lock-on chord (unmistakable warning chime)
-        [330, 495, 660].forEach((freq, idx) => {
-          const off = idx * 0.045;
+        // Layer 3: Crispy bright neon shield lock-in chord
+        [523.25, 783.99, 1046.5].forEach((freq, idx) => {
+          const off = 0.02 + idx * 0.038;
           const osc = this.ctx.createOscillator();
           const g = this.ctx.createGain();
           osc.type = 'triangle';
           osc.frequency.setValueAtTime(freq, now + off);
-          osc.frequency.exponentialRampToValueAtTime(freq * 1.26, now + off + 0.36);
+          osc.frequency.exponentialRampToValueAtTime(freq * 1.18, now + off + 0.30);
           g.gain.setValueAtTime(0.001, now + off);
-          g.gain.linearRampToValueAtTime(0.24, now + off + 0.03);
-          g.gain.exponentialRampToValueAtTime(0.001, now + off + 0.48);
+          g.gain.linearRampToValueAtTime(0.26, now + off + 0.015);
+          g.gain.exponentialRampToValueAtTime(0.001, now + off + 0.40);
           osc.connect(g); g.connect(dest);
-          osc.start(now + off); osc.stop(now + off + 0.50);
+          osc.start(now + off); osc.stop(now + off + 0.42);
         });
       } catch (e) {}
     }
 
-    // 5. ❄️ CRYO FREEZE — Icy frost wind blast + sparkling crystalline ice chimes
+    // 5. ❄️ CRYO FREEZE — Crisp glass-ice shatter chimes + arctic wind blast
     skillFreeze(pan = 0, volScale = 1.0) {
       if (this.muted) return;
       this.init();
@@ -1445,42 +1497,42 @@
         const dest = this._createSpatialDest(pan, volScale);
         if (!dest) return;
 
-        // Cold frost wind whoosh
+        // Layer 1: High-frequency arctic frost wind blast
         const nBuf = this._getSfxNoiseBuffer();
         if (nBuf) {
           const nSrc = this.ctx.createBufferSource();
           nSrc.buffer = nBuf;
           const bp = this.ctx.createBiquadFilter();
           bp.type = 'bandpass';
-          bp.Q.value = 1.8;
-          bp.frequency.setValueAtTime(3400, now);
-          bp.frequency.exponentialRampToValueAtTime(980, now + 0.45);
+          bp.Q.value = 1.6;
+          bp.frequency.setValueAtTime(4800, now);
+          bp.frequency.exponentialRampToValueAtTime(1150, now + 0.44);
           const ng = this.ctx.createGain();
           ng.gain.setValueAtTime(0.001, now);
-          ng.gain.linearRampToValueAtTime(0.26, now + 0.04);
-          ng.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
+          ng.gain.linearRampToValueAtTime(0.32, now + 0.02);
+          ng.gain.exponentialRampToValueAtTime(0.001, now + 0.46);
           nSrc.connect(bp); bp.connect(ng); ng.connect(dest);
-          nSrc.start(now); nSrc.stop(now + 0.50);
+          nSrc.start(now); nSrc.stop(now + 0.48);
         }
 
-        // Sparkling ice crystal chimes
-        [1240, 1660, 2240, 2960].forEach((freq, idx) => {
-          const off = idx * 0.04;
+        // Layer 2: Sparkling crystalline ice-shatter chimes (high harmonic bells)
+        [1760, 2349, 3136, 4186, 2793].forEach((freq, idx) => {
+          const off = idx * 0.032;
           const osc = this.ctx.createOscillator();
           const g = this.ctx.createGain();
-          osc.type = 'triangle';
+          osc.type = idx % 2 === 0 ? 'sine' : 'triangle';
           osc.frequency.setValueAtTime(freq, now + off);
-          osc.frequency.exponentialRampToValueAtTime(freq * 0.58, now + off + 0.42);
+          osc.frequency.exponentialRampToValueAtTime(freq * 0.88, now + off + 0.34);
           g.gain.setValueAtTime(0.001, now + off);
-          g.gain.linearRampToValueAtTime(0.23, now + off + 0.018);
-          g.gain.exponentialRampToValueAtTime(0.001, now + off + 0.46);
+          g.gain.linearRampToValueAtTime(0.24, now + off + 0.008);
+          g.gain.exponentialRampToValueAtTime(0.001, now + off + 0.38);
           osc.connect(g); g.connect(dest);
-          osc.start(now + off); osc.stop(now + off + 0.48);
+          osc.start(now + off); osc.stop(now + off + 0.40);
         });
       } catch (e) {}
     }
 
-    // 6. 🚀 NOVA WING SKY BOOST — Ascending jet turbine spool + afterburner takeoff whoosh
+    // 6. 🚀 NOVA WING SKY BOOST — Afterburner ignition pop + supersonic whoosh + turbine rise
     skillSkyBoost(pan = 0, volScale = 1.0) {
       if (this.muted) return;
       this.init();
@@ -1490,38 +1542,56 @@
         const dest = this._createSpatialDest(pan, volScale);
         if (!dest) return;
 
-        // Ascending jet turbine whine
+        // Layer 1: Crisp jet afterburner ignition pop
+        const pop = this.ctx.createOscillator();
+        const popG = this.ctx.createGain();
+        pop.type = 'sine';
+        pop.frequency.setValueAtTime(280, now);
+        pop.frequency.exponentialRampToValueAtTime(52, now + 0.11);
+        popG.gain.setValueAtTime(0.001, now);
+        popG.gain.linearRampToValueAtTime(0.46, now + 0.006);
+        popG.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+        pop.connect(popG); popG.connect(dest);
+        pop.start(now); pop.stop(now + 0.14);
+
+        // Layer 2: Dual-harmonic ascending jet turbine spool
         const jet = this.ctx.createOscillator();
+        const jet2 = this.ctx.createOscillator();
         const jetFlt = this.ctx.createBiquadFilter();
         const jetG = this.ctx.createGain();
         jet.type = 'sawtooth';
-        jet.frequency.setValueAtTime(195, now);
-        jet.frequency.exponentialRampToValueAtTime(1180, now + 0.58);
+        jet2.type = 'triangle';
+        jet.frequency.setValueAtTime(220, now + 0.02);
+        jet.frequency.exponentialRampToValueAtTime(1480, now + 0.58);
+        jet2.frequency.setValueAtTime(440, now + 0.02);
+        jet2.frequency.exponentialRampToValueAtTime(2220, now + 0.58);
         jetFlt.type = 'lowpass';
-        jetFlt.frequency.setValueAtTime(900, now);
-        jetFlt.frequency.exponentialRampToValueAtTime(2800, now + 0.58);
-        jetG.gain.setValueAtTime(0.001, now);
-        jetG.gain.linearRampToValueAtTime(0.30, now + 0.08);
-        jetG.gain.exponentialRampToValueAtTime(0.001, now + 0.68);
-        jet.connect(jetFlt); jetFlt.connect(jetG); jetG.connect(dest);
-        jet.start(now); jet.stop(now + 0.70);
+        jetFlt.frequency.setValueAtTime(1100, now + 0.02);
+        jetFlt.frequency.exponentialRampToValueAtTime(3800, now + 0.58);
+        jetG.gain.setValueAtTime(0.001, now + 0.02);
+        jetG.gain.linearRampToValueAtTime(0.28, now + 0.08);
+        jetG.gain.exponentialRampToValueAtTime(0.001, now + 0.66);
+        jet.connect(jetFlt); jet2.connect(jetFlt);
+        jetFlt.connect(jetG); jetG.connect(dest);
+        jet.start(now + 0.02); jet2.start(now + 0.02);
+        jet.stop(now + 0.68); jet2.stop(now + 0.68);
 
-        // Afterburner takeoff wind roar
+        // Layer 3: Supersonic air-cutting takeoff whoosh
         const nBuf = this._getSfxNoiseBuffer();
         if (nBuf) {
           const nSrc = this.ctx.createBufferSource();
           nSrc.buffer = nBuf;
           const bp = this.ctx.createBiquadFilter();
           bp.type = 'bandpass';
-          bp.Q.value = 1.2;
-          bp.frequency.setValueAtTime(420, now);
-          bp.frequency.exponentialRampToValueAtTime(2400, now + 0.56);
+          bp.Q.value = 1.1;
+          bp.frequency.setValueAtTime(520, now + 0.02);
+          bp.frequency.exponentialRampToValueAtTime(3200, now + 0.54);
           const ng = this.ctx.createGain();
-          ng.gain.setValueAtTime(0.001, now);
-          ng.gain.linearRampToValueAtTime(0.32, now + 0.10);
-          ng.gain.exponentialRampToValueAtTime(0.001, now + 0.68);
+          ng.gain.setValueAtTime(0.001, now + 0.02);
+          ng.gain.linearRampToValueAtTime(0.38, now + 0.08);
+          ng.gain.exponentialRampToValueAtTime(0.001, now + 0.66);
           nSrc.connect(bp); bp.connect(ng); ng.connect(dest);
-          nSrc.start(now); nSrc.stop(now + 0.70);
+          nSrc.start(now + 0.02); nSrc.stop(now + 0.68);
         }
       } catch (e) {}
     }
