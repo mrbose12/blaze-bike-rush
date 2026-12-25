@@ -81,16 +81,91 @@
       targetCtx.restore();
     }
 
-    // Demon Ram Shield Bubble
+    // Demon Ram Shield — Curved Front Neon Yellow Energy Barricade
     if (racer.shieldTimer > 0) {
       targetCtx.save();
-      targetCtx.strokeStyle = '#fbbf24';
-      targetCtx.fillStyle = 'rgba(251, 191, 36, 0.22)';
-      targetCtx.lineWidth = 3;
+      const pulse = 0.88 + Math.sin(now * 0.018) * 0.12;
+      const expireBlink = (racer.shieldTimer < 0.85 && Math.floor(now / 80) % 2 === 0) ? 0.52 : 1.0;
+      const cxS = 0;
+      const cyS = -4;
+      const rOut = 40;
+      const rIn = 30.5;
+      const aStart = -Math.PI * 0.79;
+      const aEnd = -Math.PI * 0.21;
+
+      targetCtx.globalAlpha = expireBlink;
+
+      // 1. Soft Forward Neon Aura Sweep
+      const auraGrad = targetCtx.createRadialGradient(cxS, cyS - 26, 6, cxS, cyS - 26, 36);
+      auraGrad.addColorStop(0, `rgba(254, 240, 138, ${(0.36 * pulse).toFixed(3)})`);
+      auraGrad.addColorStop(0.6, `rgba(250, 204, 21, ${(0.18 * pulse).toFixed(3)})`);
+      auraGrad.addColorStop(1, 'rgba(250, 204, 21, 0)');
+      targetCtx.fillStyle = auraGrad;
       targetCtx.beginPath();
-      targetCtx.arc(0, 0, 36, 0, Math.PI * 2);
+      targetCtx.arc(cxS, cyS, rOut + 10, aStart - 0.06, aEnd + 0.06);
+      targetCtx.arc(cxS, cyS, rIn - 4, aEnd + 0.06, aStart - 0.06, true);
+      targetCtx.closePath();
       targetCtx.fill();
+
+      // 2. Curved Translucent Neon-Yellow Energy Barricade Body
+      const bodyGrad = targetCtx.createLinearGradient(0, cyS - rOut, 0, cyS - rIn + 14);
+      bodyGrad.addColorStop(0, `rgba(254, 249, 195, ${(0.56 * pulse).toFixed(3)})`);
+      bodyGrad.addColorStop(0.55, `rgba(250, 204, 21, ${(0.34 * pulse).toFixed(3)})`);
+      bodyGrad.addColorStop(1, `rgba(245, 158, 11, ${(0.14 * pulse).toFixed(3)})`);
+      targetCtx.fillStyle = bodyGrad;
+      targetCtx.beginPath();
+      targetCtx.arc(cxS, cyS, rOut, aStart, aEnd);
+      targetCtx.arc(cxS, cyS, rIn, aEnd, aStart, true);
+      targetCtx.closePath();
+      targetCtx.fill();
+
+      // 3. Sci-Fi Energy Barricade Ribs (Segments inside the curved shield)
+      targetCtx.strokeStyle = `rgba(254, 249, 195, ${(0.52 * pulse).toFixed(3)})`;
+      targetCtx.lineWidth = 1.4;
+      for (let i = 1; i <= 5; i++) {
+        const ang = aStart + ((aEnd - aStart) * i) / 6;
+        targetCtx.beginPath();
+        targetCtx.moveTo(cxS + Math.cos(ang) * (rIn + 1), cyS + Math.sin(ang) * (rIn + 1));
+        targetCtx.lineTo(cxS + Math.cos(ang) * (rOut - 1), cyS + Math.sin(ang) * (rOut - 1));
+        targetCtx.stroke();
+      }
+
+      // 4. Inner Curved Support Rim
+      targetCtx.strokeStyle = 'rgba(251, 191, 36, 0.72)';
+      targetCtx.lineWidth = 1.6;
+      targetCtx.lineCap = 'round';
+      targetCtx.beginPath();
+      targetCtx.arc(cxS, cyS, rIn, aStart + 0.03, aEnd - 0.03);
       targetCtx.stroke();
+
+      // 5. Outer Bright Neon-Yellow Barricade Tube + Hot White-Yellow Core
+      targetCtx.shadowColor = '#facc15';
+      targetCtx.shadowBlur = 16 * pulse;
+      targetCtx.strokeStyle = '#fde047';
+      targetCtx.lineWidth = 3.6;
+      targetCtx.beginPath();
+      targetCtx.arc(cxS, cyS, rOut, aStart, aEnd);
+      targetCtx.stroke();
+
+      targetCtx.shadowBlur = 6;
+      targetCtx.strokeStyle = '#fefce8';
+      targetCtx.lineWidth = 1.5;
+      targetCtx.beginPath();
+      targetCtx.arc(cxS, cyS, rOut - 0.5, aStart + 0.04, aEnd - 0.04);
+      targetCtx.stroke();
+
+      // 6. Glowing Neon Side End-Caps / Energy Nodes
+      [aStart, aEnd].forEach(ang => {
+        const ex = cxS + Math.cos(ang) * ((rOut + rIn) * 0.5);
+        const ey = cyS + Math.sin(ang) * ((rOut + rIn) * 0.5);
+        targetCtx.fillStyle = '#fef9c3';
+        targetCtx.shadowColor = '#facc15';
+        targetCtx.shadowBlur = 10;
+        targetCtx.beginPath();
+        targetCtx.arc(ex, ey, 2.8 * pulse, 0, Math.PI * 2);
+        targetCtx.fill();
+      });
+
       targetCtx.restore();
     }
 
@@ -676,7 +751,7 @@
       targetCtx.font = '700 10px Inter, sans-serif';
       targetCtx.textAlign = 'center';
       targetCtx.fillStyle = racer.busted ? '#f87171' : (racer.isLocal ? '#fbbf24' : '#e2e8f0');
-      targetCtx.fillText(racer.eliminated ? `${racer.name} (OUT)` : (racer.busted ? `${racer.name} (BUSTED)` : racer.name), 0, -39);
+      targetCtx.fillText(racer.eliminated ? `${racer.name} (OUT)` : (racer.busted ? `${racer.name} (BUSTED)` : racer.name), 0, racer.shieldTimer > 0 ? -50 : -39);
     }
 
     // Floating Quick Emoji Bubble

@@ -152,6 +152,17 @@
     if (niEl) niEl.textContent = `Lv.${u.nitro}/5`;
     if (kiEl) kiEl.textContent = `Lv.${u.kick}/5`;
     if (skEl) skEl.textContent = bikeObj.skill ? `${bikeObj.skill.icon} ${bikeObj.skill.id.toUpperCase()}` : 'NONE';
+    const eqSkillBtn = document.getElementById('btn-showroom-eq-skill');
+    const eqSkillHdr = document.getElementById('eq-skill-hdr');
+    if (eqSkillBtn) {
+      if (bikeObj.skill) {
+        eqSkillBtn.className = 'btn-arcade rounded-xl bg-purple-950/75 border border-fuchsia-400/75 py-1.5 px-1 text-center transition-all shadow-md shadow-fuchsia-500/20 cursor-pointer';
+        if (eqSkillHdr) eqSkillHdr.textContent = '▶ PREVIEW';
+      } else {
+        eqSkillBtn.className = 'rounded-xl bg-slate-900/90 border border-slate-700/70 py-1.5 px-1 text-center opacity-70 cursor-default';
+        if (eqSkillHdr) eqSkillHdr.textContent = '✨ SKILL';
+      }
+    }
   }
 
   function renderShowroomFrame(dt, now) {
@@ -179,6 +190,463 @@
       showroom.vel += (0.005 - showroom.vel) * Math.min(1, 2.5 * dt);
     }
     BBR.renderShowroomStage(sctx, rect.width, rect.height, showroom.bikeId, skinId, showroom.angle, showroom.revTimer, now);
+  }
+
+  // =========================================================================
+  // LIVE SKILL PREVIEW POPUP (MINI-HIGHWAY DEMO + REAL SKILL SFX)
+  // =========================================================================
+  const SKILL_PREVIEW_TIPS = {
+    oil:      '💡 Pro Tip: Drop it right when a rival or Police Cruiser is tailgating behind you for +10🪙 bonus!',
+    spikes:   '💡 Pro Tip: Punctures chasing rivals & Police cars for 3 seconds—great on narrow highway stretches!',
+    emp:      '💡 Pro Tip: Fires a 360° electric shockwave that pushes & jams nearby rivals and Police cars!',
+    shield:   '💡 Pro Tip: Activates a curved front neon barricade that smashes barricades, traffic & rivals! (Avoid Work Zones)',
+    freeze:   '💡 Pro Tip: Blasts a cryo wave that freezes nearby rivals & Police in ice, slashing their speed!',
+    skyboost: '💡 Pro Tip: Flies over walls, cars & hazards for 4s! Locked inside Dark Tunnels—auto-lands safely before entry.'
+  };
+
+  const skillPreview = {
+    open: false,
+    bikeId: null,
+    skillId: null,
+    t: 0,
+    sfxPlayedForCycle: false,
+    loopDur: 4.6,
+    particles: [],
+    lastPhase: ''
+  };
+
+  function openSkillPreview(bikeId) {
+    const bike = BBR.BIKE_STYLES.find(b => b.id === bikeId);
+    if (!bike || !bike.skill) return;
+    skillPreview.open = true;
+    skillPreview.bikeId = bike.id;
+    skillPreview.skillId = bike.skill.id;
+    skillPreview.t = 0;
+    skillPreview.sfxPlayedForCycle = false;
+    skillPreview.particles = [];
+    skillPreview.lastPhase = '';
+
+    const iconEl = document.getElementById('skill-preview-icon');
+    const bikeEl = document.getElementById('skill-preview-bike');
+    const tierEl = document.getElementById('skill-preview-tier');
+    const titleEl = document.getElementById('skill-preview-title');
+    const descEl = document.getElementById('skill-preview-desc');
+    const tipEl = document.getElementById('skill-preview-tip');
+    const phaseEl = document.getElementById('skill-preview-phase');
+
+    if (iconEl) iconEl.textContent = bike.skill.icon;
+    if (bikeEl) bikeEl.textContent = bike.fullName.toUpperCase();
+    if (tierEl) {
+      if (bike.tier === 'hyper') {
+        tierEl.textContent = 'HYPER';
+        tierEl.className = 'px-1.5 py-0.5 rounded-full text-[8px] font-arcade font-black bg-amber-500/25 text-amber-200 border border-amber-400/50';
+      } else {
+        tierEl.textContent = 'PRO';
+        tierEl.className = 'px-1.5 py-0.5 rounded-full text-[8px] font-arcade font-black bg-fuchsia-500/25 text-fuchsia-200 border border-fuchsia-400/50';
+      }
+    }
+    if (titleEl) titleEl.textContent = bike.skill.name;
+    if (descEl) descEl.textContent = bike.skill.desc;
+    if (tipEl) tipEl.textContent = SKILL_PREVIEW_TIPS[bike.skill.id] || '💡 Activate during a race with SKILL button (E / Shift).';
+    if (phaseEl) phaseEl.textContent = 'READY...';
+
+    const modal = document.getElementById('screen-skill-preview');
+    if (modal) {
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+    BBR.sfx.pickup();
+  }
+
+  function closeSkillPreview() {
+    if (!skillPreview.open) return;
+    skillPreview.open = false;
+    const modal = document.getElementById('screen-skill-preview');
+    if (modal) {
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+  }
+
+  function replaySkillPreview() {
+    if (!skillPreview.open) return;
+    skillPreview.t = 0;
+    skillPreview.sfxPlayedForCycle = false;
+    skillPreview.particles = [];
+    skillPreview.lastPhase = '';
+  }
+
+  function spawnPreviewSparks(px, py, color, count = 14) {
+    for (let i = 0; i < count; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 45 + Math.random() * 115;
+      skillPreview.particles.push({
+        x: px, y: py,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        color,
+        size: 2.0 + Math.random() * 2.5,
+        life: 0.45 + Math.random() * 0.35,
+        maxLife: 0.8
+      });
+    }
+  }
+
+  function renderSkillPreviewFrame(dt, now) {
+    if (!skillPreview.open) return;
+    const pc = document.getElementById('skill-preview-canvas');
+    if (!pc || !BBR.drawSuperbike) return;
+
+    const rect = pc.getBoundingClientRect();
+    if (rect.width < 10 || rect.height < 10) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const tw = Math.floor(rect.width * dpr);
+    const th = Math.floor(rect.height * dpr);
+    if (pc.width !== tw || pc.height !== th) { pc.width = tw; pc.height = th; }
+    const pctx = pc.getContext('2d');
+    pctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const w = rect.width;
+    const h = rect.height;
+    const prevT = skillPreview.t;
+    skillPreview.t += dt;
+    if (skillPreview.t >= skillPreview.loopDur) {
+      skillPreview.t = 0;
+      skillPreview.particles = [];
+    }
+    const t = skillPreview.t;
+    const skId = skillPreview.skillId;
+
+    // Trigger authentic skill SFX once when skill activates on open or Replay
+    if (t >= 0.75 && prevT < 0.75 && !skillPreview.sfxPlayedForCycle) {
+      skillPreview.sfxPlayedForCycle = true;
+      if (BBR.sfx && typeof BBR.sfx.playAbilitySFX === 'function') {
+        BBR.sfx.playAbilitySFX(skId, 0, 0.9);
+      }
+    }
+
+    // 1. Background & Mini Neon Highway
+    pctx.fillStyle = '#070b1a';
+    pctx.fillRect(0, 0, w, h);
+
+    const roadW = Math.min(w * 0.74, 240);
+    const roadLeft = (w - roadW) / 2;
+    const cx = w / 2;
+    const roadSpeed = (skId === 'skyboost' && t >= 0.75 && t <= 3.7) ? 310 : 210;
+    const scrollOff = (now * 0.001 * roadSpeed);
+
+    // Side neon edge glow
+    pctx.fillStyle = '#0f172a';
+    pctx.fillRect(roadLeft, 0, roadW, h);
+
+    // Scrolling curbs
+    const curbH = 26;
+    const curbOff = scrollOff % (curbH * 2);
+    for (let y = -curbH * 2; y < h + curbH * 2; y += curbH) {
+      const isAlt = Math.floor((y - curbOff) / curbH) % 2 === 0;
+      pctx.fillStyle = isAlt ? '#ec4899' : '#f8fafc';
+      pctx.fillRect(roadLeft - 7, y + (curbOff % curbH), 7, curbH);
+      pctx.fillRect(roadLeft + roadW, y + (curbOff % curbH), 7, curbH);
+    }
+
+    // Scrolling dashed lane lines
+    pctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
+    pctx.lineWidth = 2.2;
+    pctx.setLineDash([20, 20]);
+    pctx.lineDashOffset = -scrollOff;
+    [-0.33, 0.33].forEach(lx => {
+      const x = cx + lx * (roadW * 0.5);
+      pctx.beginPath(); pctx.moveTo(x, 0); pctx.lineTo(x, h); pctx.stroke();
+    });
+    pctx.setLineDash([]);
+
+    const skinId = (showroom.open && showroom.bikeId === skillPreview.bikeId && showroom.previewSkinId)
+      ? showroom.previewSkinId
+      : BBR.getEquippedSkinForBike(skillPreview.bikeId);
+
+    const hero = {
+      bike: skillPreview.bikeId,
+      skin: skinId,
+      name: 'YOU',
+      isLocal: true,
+      speed: 72,
+      nitroActive: false,
+      crashed: false,
+      busted: false,
+      invincibleTimer: 0,
+      shieldTimer: 0,
+      empRingTimer: 0,
+      cryoRingTimer: 0,
+      freezeTimer: 0,
+      flyAlt: 0,
+      attackTimer: 0,
+      leanAngle: 0
+    };
+
+    const rival = {
+      bike: skillPreview.bikeId === 'crimson' ? 'cyber' : 'crimson',
+      skin: 'stock',
+      name: 'RIVAL',
+      isLocal: false,
+      speed: 65,
+      nitroActive: false,
+      crashed: false,
+      busted: false,
+      invincibleTimer: 0,
+      shieldTimer: 0,
+      empRingTimer: 0,
+      cryoRingTimer: 0,
+      freezeTimer: 0,
+      flyAlt: 0,
+      attackTimer: 0,
+      leanAngle: 0
+    };
+
+    let heroX = cx;
+    let heroY = h * 0.62;
+    let rivalX = cx + roadW * 0.24;
+    let rivalY = h * 0.60;
+    let showRival = true;
+    let phaseText = 'READY...';
+    let floatMsg = null;
+
+    // 2. Per-Skill Choreographed Animation
+    if (skId === 'oil') {
+      heroX = cx;
+      heroY = h * 0.44;
+      const dropT = t - 0.75;
+      const hitT = t - 1.55;
+      if (dropT < 0) {
+        rivalX = cx + Math.sin(t * 3) * 4;
+        rivalY = h * 0.80 - t * 6;
+        phaseText = 'RIVAL CHASING...';
+      } else {
+        phaseText = hitT < 0 ? '🛢️ OIL DROPPED!' : '💥 RIVAL SLIPPED!';
+        // Draw Oil Slick sliding down from hero toward rival
+        const oilY = heroY + 28 + dropT * 92;
+        if (oilY < h + 30) {
+          pctx.save();
+          pctx.translate(cx, oilY);
+          pctx.fillStyle = 'rgba(15, 10, 30, 0.94)';
+          pctx.beginPath(); pctx.ellipse(0, 0, 22, 13, 0, 0, Math.PI * 2); pctx.fill();
+          pctx.strokeStyle = '#c084fc'; pctx.lineWidth = 2; pctx.stroke();
+          pctx.restore();
+        }
+        if (hitT < 0) {
+          rivalX = cx;
+          rivalY = h * 0.75 - dropT * 10;
+        } else {
+          if (prevT < 1.55) spawnPreviewSparks(cx, h * 0.72, '#c084fc', 14);
+          rivalX = cx + Math.sin(hitT * 18) * Math.min(28, hitT * 42);
+          rivalY = h * 0.72 + hitT * 38;
+          rival.leanAngle = Math.cos(hitT * 18) * 0.28;
+          floatMsg = { text: 'SLIP! +10🪙', x: rivalX, y: rivalY - 34, col: '#c084fc' };
+        }
+      }
+
+    } else if (skId === 'spikes') {
+      heroX = cx;
+      heroY = h * 0.44;
+      const dropT = t - 0.75;
+      const hitT = t - 1.55;
+      if (dropT < 0) {
+        rivalX = cx;
+        rivalY = h * 0.80 - t * 6;
+        phaseText = 'RIVAL CHASING...';
+      } else {
+        phaseText = hitT < 0 ? '⚙️ SPIKES DEPLOYED!' : '💥 RIVAL PUNCTURED!';
+        const spkY = heroY + 28 + dropT * 92;
+        if (spkY < h + 30) {
+          pctx.save();
+          pctx.translate(cx, spkY);
+          pctx.fillStyle = '#f97316'; pctx.shadowColor = '#f97316'; pctx.shadowBlur = 10;
+          for (let sx = -18; sx <= 18; sx += 9) {
+            pctx.beginPath(); pctx.moveTo(sx - 3.5, 5); pctx.lineTo(sx, -7); pctx.lineTo(sx + 3.5, 5); pctx.closePath(); pctx.fill();
+          }
+          pctx.restore();
+        }
+        if (hitT < 0) {
+          rivalX = cx;
+          rivalY = h * 0.75 - dropT * 10;
+        } else {
+          if (prevT < 1.55) spawnPreviewSparks(cx, h * 0.72, '#f97316', 18);
+          rivalX = cx + Math.sin(hitT * 26) * 5;
+          rivalY = h * 0.72 + hitT * 46;
+          floatMsg = { text: 'PUNCTURED! +10🪙', x: rivalX, y: rivalY - 34, col: '#fb923c' };
+        }
+      }
+
+    } else if (skId === 'emp') {
+      heroX = cx - roadW * 0.14;
+      heroY = h * 0.58;
+      const blastT = t - 0.75;
+      if (blastT < 0) {
+        rivalX = cx + roadW * 0.16;
+        rivalY = h * 0.54;
+        phaseText = 'RIVAL NEARBY...';
+      } else {
+        phaseText = '⚡ EMP SHOCKWAVE!';
+        if (blastT < 0.6) hero.empRingTimer = 0.6 - blastT;
+        if (prevT < 0.88 && t >= 0.88) spawnPreviewSparks(cx + roadW * 0.18, h * 0.54, '#00f5ff', 18);
+        const push = Math.min(1, Math.max(0, (blastT - 0.1) * 2.4));
+        rivalX = cx + roadW * (0.16 + push * 0.24);
+        rivalY = h * 0.54 + Math.max(0, blastT - 0.1) * 34;
+        rival.leanAngle = push < 0.6 ? 0.22 : 0;
+        if (blastT > 0.12) {
+          floatMsg = { text: '⚡ EMP JAMMED!', x: rivalX, y: rivalY - 36, col: '#22d3ee' };
+        }
+      }
+
+    } else if (skId === 'shield') {
+      heroX = cx;
+      heroY = h * 0.64;
+      const shT = t - 0.75;
+      if (shT >= 0 && shT < 3.4) {
+        // Uses exact new Curved Front Neon Yellow Barricade from render.js!
+        hero.shieldTimer = Math.max(0.05, 3.4 - shT);
+        hero.nitroActive = shT > 0.2 && shT < 2.8;
+      }
+      // Barricade wall approaching in front of hero
+      const wallHitAt = 1.65;
+      const wallY = h * 0.10 + (t / wallHitAt) * (heroY - 36 - h * 0.10);
+      if (t < wallHitAt) {
+        pctx.save();
+        pctx.translate(cx, wallY);
+        pctx.fillStyle = '#475569'; pctx.beginPath(); pctx.roundRect(-24, -10, 48, 18, 3); pctx.fill();
+        pctx.fillStyle = '#f8fafc'; pctx.fillRect(-22, -8, 44, 14);
+        pctx.fillStyle = '#dc2626';
+        for (let sx = -20; sx < 20; sx += 12) pctx.fillRect(sx, -8, 6, 14);
+        pctx.restore();
+      } else if (prevT < wallHitAt) {
+        spawnPreviewSparks(cx, heroY - 38, '#fde047', 22);
+      }
+
+      // Rival bike ahead gets rammed aside at t = 2.45
+      const ramAt = 2.45;
+      if (t < 1.3) {
+        showRival = false;
+      } else if (t < ramAt) {
+        rivalX = cx + 6;
+        rivalY = -20 + ((t - 1.3) / (ramAt - 1.3)) * (heroY - 38 + 20);
+      } else {
+        if (prevT < ramAt) spawnPreviewSparks(cx + 8, heroY - 36, '#fbbf24', 24);
+        const dtRam = t - ramAt;
+        rivalX = cx + 8 + dtRam * 95;
+        rivalY = heroY - 36 + dtRam * 48;
+        rival.crashed = true;
+        floatMsg = { text: '🛡️ SHIELD SMASH!', x: cx, y: heroY - 58, col: '#fde047' };
+      }
+      if (shT < 0) phaseText = 'OBSTACLE AHEAD...';
+      else if (t < wallHitAt) phaseText = '🛡️ BARRICADE ACTIVE!';
+      else if (t < ramAt) phaseText = '💥 WALL SMASHED!';
+      else phaseText = '🛡️ RIVAL RAMMED!';
+
+    } else if (skId === 'freeze') {
+      heroX = cx - roadW * 0.14;
+      heroY = h * 0.56;
+      const frT = t - 0.75;
+      if (frT < 0) {
+        rivalX = cx + roadW * 0.16;
+        rivalY = h * 0.52;
+        phaseText = 'RIVAL ALONGSIDE...';
+      } else {
+        phaseText = '❄️ CRYO FREEZE!';
+        if (frT < 0.65) hero.cryoRingTimer = 0.65 - frT;
+        if (prevT < 0.92 && t >= 0.92) spawnPreviewSparks(cx + roadW * 0.16, h * 0.52, '#7dd3fc', 18);
+        rivalX = cx + roadW * 0.16;
+        if (frT >= 0.15) {
+          rival.freezeTimer = 2.5;
+          rivalY = h * 0.52 + (frT - 0.15) * 44;
+          floatMsg = { text: '❄️ FROZEN!', x: rivalX, y: rivalY - 38, col: '#7dd3fc' };
+        } else {
+          rivalY = h * 0.52;
+        }
+      }
+
+    } else if (skId === 'skyboost') {
+      showRival = false;
+      heroX = cx;
+      heroY = h * 0.64;
+      const flyT = t - 0.75;
+      if (flyT < 0) {
+        phaseText = 'BARRICADE AHEAD...';
+      } else if (flyT < 0.45) {
+        hero.flyAlt = flyT / 0.45;
+        hero.nitroActive = true;
+        phaseText = '🚀 TAKING OFF!';
+      } else if (flyT < 2.55) {
+        hero.flyAlt = 1.0;
+        hero.nitroActive = true;
+        phaseText = '🚀 FLYING OVER HAZARDS!';
+        floatMsg = { text: '🚀 SKY BOOST!', x: cx, y: heroY - 76, col: '#e879f9' };
+      } else if (flyT < 3.05) {
+        hero.flyAlt = Math.max(0, 1 - (flyT - 2.55) / 0.5);
+        phaseText = '🛬 SMOOTH LANDING';
+      } else {
+        hero.flyAlt = 0;
+        phaseText = '✓ CLEAR!';
+      }
+
+      // Draw Road Barricade Wall & Traffic Car passing safely underneath airborne bike!
+      const wallY = -20 + ((t - 0.6) * 145);
+      if (wallY > -30 && wallY < h + 40) {
+        pctx.save();
+        pctx.translate(cx, wallY);
+        pctx.fillStyle = '#475569'; pctx.beginPath(); pctx.roundRect(-26, -10, 52, 18, 3); pctx.fill();
+        pctx.fillStyle = '#f8fafc'; pctx.fillRect(-24, -8, 48, 14);
+        pctx.fillStyle = '#dc2626';
+        for (let sx = -22; sx < 22; sx += 12) pctx.fillRect(sx, -8, 6, 14);
+        pctx.restore();
+      }
+      const carY = -60 + ((t - 1.45) * 145);
+      if (carY > -40 && carY < h + 50) {
+        pctx.save();
+        pctx.translate(cx, carY);
+        pctx.fillStyle = '#3b82f6'; pctx.beginPath(); pctx.roundRect(-15, -24, 30, 48, 8); pctx.fill();
+        pctx.fillStyle = '#0f172a'; pctx.beginPath(); pctx.roundRect(-11, -12, 22, 24, 4); pctx.fill();
+        pctx.fillStyle = '#fef08a'; pctx.fillRect(-11, -24, 6, 3); pctx.fillRect(5, -24, 6, 3);
+        pctx.restore();
+      }
+    }
+
+    // Update phase pill only when text changes
+    if (skillPreview.lastPhase !== phaseText) {
+      skillPreview.lastPhase = phaseText;
+      const phEl = document.getElementById('skill-preview-phase');
+      if (phEl) phEl.textContent = phaseText;
+    }
+
+    // Draw Rival then Hero (so airborne Hero or front shield stays crisp on top)
+    if (showRival) {
+      BBR.drawSuperbike(pctx, rivalX, rivalY, rival, now, 0.92, true);
+    }
+    BBR.drawSuperbike(pctx, heroX, heroY, hero, now, 0.96, true);
+
+    // Draw Preview Sparks
+    for (let i = skillPreview.particles.length - 1; i >= 0; i--) {
+      const p = skillPreview.particles[i];
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.life -= dt;
+      if (p.life <= 0) { skillPreview.particles.splice(i, 1); continue; }
+      pctx.save();
+      pctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+      pctx.fillStyle = p.color;
+      pctx.beginPath(); pctx.arc(p.x, p.y, p.size, 0, Math.PI * 2); pctx.fill();
+      pctx.restore();
+    }
+
+    // Floating Comic Callout inside preview
+    if (floatMsg) {
+      pctx.save();
+      pctx.font = '900 12px Orbitron, sans-serif';
+      pctx.textAlign = 'center';
+      pctx.fillStyle = floatMsg.col;
+      pctx.shadowColor = 'rgba(0,0,0,0.9)';
+      pctx.shadowBlur = 6;
+      pctx.fillText(floatMsg.text, floatMsg.x, floatMsg.y);
+      pctx.restore();
+    }
   }
 
   // =========================================================================
@@ -229,11 +697,13 @@
     const skillBox = document.getElementById('home-bike-skill-box');
     if (skillBox) {
       if (isPro && bike.skill) {
-        skillBox.className = 'rounded-xl px-3 py-2 bg-purple-950/55 border border-purple-500/40 text-[11px] text-purple-100';
-        skillBox.innerHTML = `<strong class="text-amber-300">${bike.skill.icon} ${bike.skill.name}:</strong> ${bike.skill.desc}`;
+        skillBox.className = 'rounded-xl px-3 py-2 bg-purple-950/60 border border-fuchsia-400/55 text-[11px] text-purple-100 flex items-center justify-between gap-2 cursor-pointer hover:border-amber-300/75 transition-colors';
+        skillBox.innerHTML = `<span><strong class="text-amber-300">${bike.skill.icon} ${bike.skill.name}:</strong> ${bike.skill.desc}</span><span class="px-2 py-0.5 rounded-lg bg-fuchsia-500/25 border border-fuchsia-300/60 font-arcade text-[9px] font-black text-amber-200 shrink-0">▶ PREVIEW</span>`;
+        skillBox.onclick = () => openSkillPreview(bike.id);
       } else {
         skillBox.className = 'rounded-xl px-3 py-2 bg-slate-900/85 border border-slate-700/75 text-[11px] text-slate-300';
         skillBox.textContent = 'Starter Superbike — Open 🏛️ SHOWROOM to unlock Pro & Hyper bikes!';
+        skillBox.onclick = null;
       }
     }
     updateHomeHubMetadata();
@@ -320,6 +790,7 @@
   }
 
   function closeGarage() {
+    closeSkillPreview();
     showroom.open = false;
     document.getElementById('screen-garage').classList.add('hidden');
     document.getElementById('screen-garage').classList.remove('flex');
@@ -417,9 +888,20 @@
       card.appendChild(topRow);
 
       if (isPro) {
-        const skillBox = document.createElement('div');
-        skillBox.className = 'text-[11px] text-purple-200 bg-purple-950/50 border border-purple-500/30 rounded-xl px-2.5 py-1.5';
-        skillBox.innerHTML = `<strong>${bike.skill.icon} ${bike.skill.name} (12s CD):</strong> ${bike.skill.desc}`;
+        const skillBox = document.createElement('button');
+        skillBox.type = 'button';
+        skillBox.className = 'btn-arcade w-full text-left text-[11px] text-purple-100 bg-purple-950/60 hover:bg-purple-900/70 border border-fuchsia-400/50 rounded-xl px-2.5 py-2 flex items-center justify-between gap-2 transition-colors';
+        skillBox.innerHTML = `
+          <span class="leading-snug"><strong class="text-amber-300">${bike.skill.icon} ${bike.skill.name} (12s CD):</strong> ${bike.skill.desc}</span>
+          <span class="px-2 py-1 rounded-lg bg-gradient-to-r from-fuchsia-500/35 to-amber-400/25 border border-fuchsia-300/60 font-arcade text-[9px] font-black text-amber-200 shrink-0">▶ PREVIEW</span>
+        `;
+        skillBox.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          showroom.bikeId = bike.id;
+          showroom.previewSkinId = null;
+          updateShowroomEquipmentsUI();
+          openSkillPreview(bike.id);
+        });
         card.appendChild(skillBox);
       }
       card.style.cursor = 'pointer';
@@ -4336,7 +4818,8 @@
     } else {
       ctx.fillStyle = '#060814';
       ctx.fillRect(0, 0, cw, ch);
-      if (showroom.open) renderShowroomFrame(dt, now);
+      if (skillPreview.open) renderSkillPreviewFrame(dt, now);
+      else if (showroom.open) renderShowroomFrame(dt, now);
       else renderHomeSideViewFrame(now);
     }
     requestAnimationFrame(gameLoop);
@@ -4576,6 +5059,28 @@
     BBR.sfx.playEngineRev(bikeObj.engineProfile || 'standard');
   });
   document.getElementById('btn-close-garage').addEventListener('click', closeGarage);
+  const btnShowroomEqSkill = document.getElementById('btn-showroom-eq-skill');
+  if (btnShowroomEqSkill) {
+    btnShowroomEqSkill.addEventListener('click', () => {
+      const b = BBR.BIKE_STYLES.find(x => x.id === showroom.bikeId);
+      if (b && b.skill) openSkillPreview(b.id);
+    });
+  }
+  const btnCloseSkillPrev = document.getElementById('btn-close-skill-preview');
+  if (btnCloseSkillPrev) btnCloseSkillPrev.addEventListener('click', () => { BBR.sfx.pickup(); closeSkillPreview(); });
+  const btnDoneSkillPrev = document.getElementById('btn-skill-preview-done');
+  if (btnDoneSkillPrev) btnDoneSkillPrev.addEventListener('click', () => { BBR.sfx.pickup(); closeSkillPreview(); });
+  const btnReplaySkillPrev = document.getElementById('btn-skill-preview-replay');
+  if (btnReplaySkillPrev) btnReplaySkillPrev.addEventListener('click', () => replaySkillPreview());
+  const skillPrevBackdrop = document.getElementById('screen-skill-preview');
+  if (skillPrevBackdrop) {
+    skillPrevBackdrop.addEventListener('click', (e) => {
+      if (e.target === skillPrevBackdrop) closeSkillPreview();
+    });
+  }
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && skillPreview.open) closeSkillPreview();
+  });
   document.querySelectorAll('.gtab-btn').forEach(b => {
     b.addEventListener('click', () => switchGarageTab(b.dataset.gtab));
   });
