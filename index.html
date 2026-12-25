@@ -656,10 +656,10 @@
             <div class="text-[9px] font-arcade text-slate-400">👊 KICK</div>
             <div id="eq-kick" class="font-arcade text-[11px] font-black text-rose-300">Lv.1/5</div>
           </div>
-          <div class="rounded-xl bg-slate-900/90 border border-purple-500/40 py-1.5 px-1">
-            <div class="text-[9px] font-arcade text-purple-300">✨ SKILL</div>
+          <button id="btn-showroom-eq-skill" type="button" title="Tap to preview skill" class="btn-arcade rounded-xl bg-slate-900/90 border border-purple-500/45 py-1.5 px-1 text-center transition-all">
+            <div id="eq-skill-hdr" class="text-[9px] font-arcade text-purple-300">✨ SKILL</div>
             <div id="eq-skill" class="font-arcade text-[10px] font-black text-white truncate">NONE</div>
-          </div>
+          </button>
         </div>
       </div>
 
@@ -961,6 +961,61 @@
         <div class="text-center text-[10px] font-arcade text-slate-400">
           🔒 LOCKED • ARRIVING IN AN UPCOMING UPDATE
         </div>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- ===================================================================== -->
+  <!-- LIVE SKILL PREVIEW POPUP MODAL (ANIMATED MINI-DEMO + REAL SFX)       -->
+  <!-- ===================================================================== -->
+  <div id="screen-skill-preview" class="fixed inset-0 z-[60] hidden items-center justify-center p-3 sm:p-4 bg-[#040714]/90 backdrop-blur-sm">
+    <div class="glass-panel w-full max-w-md rounded-3xl p-4 sm:p-5 flex flex-col gap-3.5 border-2 border-fuchsia-400/65 shadow-2xl shadow-fuchsia-950/50">
+      <!-- Top Header + Close Button -->
+      <div class="flex items-start justify-between gap-2.5">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div id="skill-preview-icon" class="w-11 h-11 rounded-2xl bg-gradient-to-br from-fuchsia-600/35 to-amber-500/25 border border-fuchsia-400/55 flex items-center justify-center text-2xl shrink-0">🛡️</div>
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span id="skill-preview-bike" class="font-arcade text-[10px] font-black text-amber-300 truncate">APEX DEMON</span>
+              <span id="skill-preview-tier" class="px-1.5 py-0.5 rounded-full text-[8px] font-arcade font-black bg-amber-500/25 text-amber-200 border border-amber-400/50">HYPER</span>
+            </div>
+            <h3 id="skill-preview-title" class="font-arcade text-base sm:text-lg font-black text-white leading-tight truncate">Demon Ram Shield</h3>
+          </div>
+        </div>
+        <button id="btn-close-skill-preview" type="button" aria-label="Close Preview" class="btn-arcade w-9 h-9 rounded-xl bg-slate-800 border border-slate-600 font-arcade text-xs font-black text-white flex items-center justify-center shrink-0">✕</button>
+      </div>
+
+      <!-- Live Animated Mini-Highway Preview Stage -->
+      <div class="relative w-full h-60 sm:h-64 rounded-2xl overflow-hidden bg-[#050816] border-2 border-cyan-400/45 shadow-inner">
+        <canvas id="skill-preview-canvas" class="w-full h-full block"></canvas>
+        <div class="absolute top-2.5 left-2.5 pointer-events-none flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-950/85 border border-fuchsia-400/55">
+          <span class="w-2 h-2 rounded-full bg-rose-500 animate-pulse"></span>
+          <span class="font-arcade text-[9px] font-black text-fuchsia-200 tracking-wider">LIVE DEMO</span>
+        </div>
+        <div id="skill-preview-phase" class="absolute top-2.5 right-2.5 pointer-events-none px-2.5 py-1 rounded-full bg-slate-950/85 border border-amber-400/50 font-arcade text-[9px] font-black text-amber-300">
+          READY...
+        </div>
+      </div>
+
+      <!-- Skill Details & Pro Tip -->
+      <div class="rounded-2xl p-3 bg-slate-900/90 border border-purple-500/35 flex flex-col gap-1.5">
+        <div class="flex items-center justify-between gap-2">
+          <span class="font-arcade text-[10px] font-black text-purple-300">HOW IT WORKS</span>
+          <span class="px-2 py-0.5 rounded-lg bg-cyan-500/15 border border-cyan-400/40 font-arcade text-[9px] font-black text-cyan-300">⏱️ 12s COOLDOWN</span>
+        </div>
+        <p id="skill-preview-desc" class="text-xs text-slate-200 leading-snug"></p>
+        <div id="skill-preview-tip" class="text-[11px] text-amber-200/95 bg-amber-500/10 border border-amber-400/30 rounded-xl px-2.5 py-1.5 mt-0.5 leading-snug"></div>
+      </div>
+
+      <!-- Action Buttons -->
+      <div class="grid grid-cols-2 gap-2.5">
+        <button id="btn-skill-preview-replay" type="button" class="btn-arcade py-2.5 rounded-2xl font-arcade text-xs font-black text-slate-950 bg-gradient-to-r from-cyan-400 to-sky-300 shadow-lg shadow-cyan-500/25">
+          🔁 REPLAY SFX
+        </button>
+        <button id="btn-skill-preview-done" type="button" class="btn-arcade py-2.5 rounded-2xl font-arcade text-xs font-black text-white bg-slate-800 border border-slate-600">
+          ✕ CLOSE
+        </button>
       </div>
     </div>
   </div>
