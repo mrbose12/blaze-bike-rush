@@ -1,4 +1,4 @@
-const CACHE_NAME = 'blaze-bike-rush-v2';
+const CACHE_NAME = 'blaze-bike-rush-v3';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -27,7 +27,7 @@ self.addEventListener('install', (event) => {
     caches.open(CACHE_NAME).then((cache) => {
       return Promise.all(
         CORE_ASSETS.map((url) =>
-          cache.add(url).catch(() => {})
+          cache.add(new Request(url, { cache: 'reload' })).catch(() => {})
         )
       );
     })
@@ -51,9 +51,14 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
+  const isSameOrigin = url.origin === self.location.origin;
 
-  // Cache-First for audio files so playback never stutters on mobile networks
-  if (url.pathname.endsWith('.mp3') || url.pathname.includes('/audio/')) {
+  // 1. Cache-First for audio & icons so playback never stutters on mobile networks
+  if (
+    url.pathname.endsWith('.mp3') ||
+    url.pathname.includes('/audio/') ||
+    url.pathname.endsWith('icon-512.png')
+  ) {
     event.respondWith(
       caches.match(event.request, { ignoreSearch: true }).then((cached) => {
         if (cached) return cached;
@@ -69,7 +74,25 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Network-First for HTML/JS/CSS so game updates arrive immediately
+  // 2. Network-First with HTTP cache bypass (no-cache) for same-origin HTML/JS/CSS
+  // Ensures GitHub Pages updates arrive immediately without manual cache clearing
+  if (isSameOrigin) {
+    const freshReq = new Request(event.request, { cache: 'no-cache' });
+    event.respondWith(
+      fetch(freshReq)
+        .then((response) => {
+          if (response && response.status === 200) {
+            const clone = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+          }
+          return response;
+        })
+        .catch(() => caches.match(event.request, { ignoreSearch: true }))
+    );
+    return;
+  }
+
+  // 3. Default Network-First for external CDNs (Tailwind, Fonts, Three.js)
   event.respondWith(
     fetch(event.request)
       .then((response) => {
