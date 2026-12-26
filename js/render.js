@@ -2596,41 +2596,47 @@
       } else if (st.mode === 'knockout') {
         const alive = st.racers.filter(r => !r.eliminated && !r.busted);
         const sortedAlive = [...alive].sort((a, b) => b.dist - a.dist);
-        const refRacer = (!st.localRacer.eliminated && !st.localRacer.busted)
-          ? st.localRacer
-          : (camTarget || sortedAlive[0] || st.localRacer);
-        const refDist = refRacer ? refRacer.dist : 0;
+        const minD = sortedAlive.length > 0 ? sortedAlive[sortedAlive.length - 1].dist : 0;
+        const maxD = sortedAlive.length > 0 ? sortedAlive[0].dist : 1;
+        const span = Math.max(120, maxD - minD);
+        const topPad = 14;
+        const botPad = 14;
+        const usableH = Math.max(20, rh - topPad - botPad);
 
-        // Fixed relative radar scale (±220m around player) so dots never jump or bunch up
-        const halfRange = 220;
-        const midY = ry + rh * 0.5;
-        const usableHalfH = (rh * 0.5) - 14;
-
-        // Subtle center reference tick & top/bottom range ticks
-        ctx.strokeStyle = 'rgba(148, 163, 184, 0.32)';
+        // Subtle top/mid/bottom reference ticks
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
         ctx.lineWidth = 1;
         ctx.beginPath();
-        ctx.moveTo(rx + 4, midY); ctx.lineTo(rx + 20, midY);
-        ctx.moveTo(rx + 7, ry + 14); ctx.lineTo(rx + 17, ry + 14);
-        ctx.moveTo(rx + 7, ry + rh - 14); ctx.lineTo(rx + 17, ry + rh - 14);
+        ctx.moveTo(rx + 6, ry + topPad); ctx.lineTo(rx + 18, ry + topPad);
+        ctx.moveTo(rx + 8, ry + rh * 0.5); ctx.lineTo(rx + 16, ry + rh * 0.5);
+        ctx.moveTo(rx + 6, ry + rh - botPad); ctx.lineTo(rx + 18, ry + rh - botPad);
         ctx.stroke();
 
-        // Draw opponents first, then local player on top for crisp visibility
+        // Compute Y positions & gentle X stagger when two dots are very close (never hide a rider!)
         const lastAliveId = sortedAlive.length > 1 ? sortedAlive[sortedAlive.length - 1].id : null;
-        const drawList = [...sortedAlive].sort((a, b) => (a.isLocal ? 1 : 0) - (b.isLocal ? 1 : 0));
+        const positioned = sortedAlive.map(r => {
+          const relProg = sortedAlive.length <= 1 ? 0.5 : Math.max(0, Math.min(1, (r.dist - minD) / span));
+          return { r, dy: (ry + rh - botPad) - relProg * usableH, dx: rx + 12 };
+        });
+        for (let i = 1; i < positioned.length; i++) {
+          if (Math.abs(positioned[i].dy - positioned[i - 1].dy) < 9) {
+            positioned[i - 1].dx = rx + 9;
+            positioned[i].dx = rx + 15;
+          }
+        }
 
-        drawList.forEach(r => {
+        // Draw opponents first, then local player on top for crisp visibility
+        const drawList = [...positioned].sort((a, b) => (a.r.isLocal ? 1 : 0) - (b.r.isLocal ? 1 : 0));
+        drawList.forEach(({ r, dx, dy }) => {
           const isLast = r.id === lastAliveId;
-          const norm = Math.max(-1, Math.min(1, (r.dist - refDist) / halfRange));
-          const dy = midY - norm * usableHalfH;
           if (isLast) {
             const pulse = 0.7 + 0.3 * Math.sin(now * 0.012);
             ctx.strokeStyle = `rgba(244, 63, 94, ${pulse.toFixed(2)})`;
-            ctx.lineWidth = 2.2;
-            ctx.beginPath(); ctx.arc(rx + 12, dy, (r.isLocal ? 7.2 : 6.0), 0, Math.PI * 2); ctx.stroke();
+            ctx.lineWidth = 2.0;
+            ctx.beginPath(); ctx.arc(dx, dy, (r.isLocal ? 7.0 : 5.8), 0, Math.PI * 2); ctx.stroke();
           }
           ctx.fillStyle = r.isLocal ? '#fbbf24' : (isLast ? '#f43f5e' : '#38bdf8');
-          ctx.beginPath(); ctx.arc(rx + 12, dy, r.isLocal ? 5.2 : 4.0, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.arc(dx, dy, r.isLocal ? 5.0 : 3.8, 0, Math.PI * 2); ctx.fill();
         });
 
         const myIdx = sortedAlive.findIndex(r => r.isLocal);
