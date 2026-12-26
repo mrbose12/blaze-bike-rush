@@ -2158,7 +2158,7 @@
       shieldTimer: 0, empRingTimer: 0, empJamTimer: 0, punctureTimer: 0, skidTimer: 0,
       freezeTimer: 0, cryoRingTimer: 0, flyTimer: 0, flyAlt: 0,
       leanAngle: 0, emoji: null, emojiTimer: 0,
-      netTargetLaneX: cfg.laneX, netTargetDist: 0, netTargetSpeed: 0, netTargetLean: 0, netLastUpdate: 0, netLastSeq: -1, netLaneLockTimer: 0, hasNetState: false, disconnected: false,
+      netTargetLaneX: cfg.laneX, netTargetDist: 0, netTargetSpeed: 0, netTargetLean: 0, netLastUpdate: 0, netLastSeq: -1, netLaneLockTimer: 0, netBuf: [], hasNetState: false, disconnected: false,
       aiNitroTimer: 0, aiNitroCooldown: 4 + Math.random() * 7,
       aiSkillThink: 3.5 + Math.random() * 5, aiKickThink: 0.8 + Math.random() * 1.0,
       finished: false, finishTime: 0, engineStoppedAfterFinish: false, eliminated: false, elimPlace: 0
@@ -2619,6 +2619,8 @@
     BBR.broadcastMP({ type: 'state', state: buildCompactState(st.localRacer, BBR.mp.seq) });
   }
 
+  const MP_INTERP_DELAY_MS = 115;
+
   function applyPacketToRemoteRacer(r, s, seqVal) {
     if (!r || !s) return;
     const seq = (typeof seqVal === 'number') ? seqVal : (typeof s.q === 'number' ? s.q : -1);
@@ -2642,21 +2644,33 @@
     const finishTime = (typeof s.ft === 'number') ? s.ft : (s.finishTime || 0);
 
     const nowMs = performance.now();
-    // Small latency-compensation lead (~35ms) keeps visuals tight without overshooting
-    const leadDist = (!crashed && !busted && speed > 1) ? Math.min(3.5, speed * 0.035) : 0;
     const maxCap = (st.mode === 'knockout') ? (BBR.KNOCKOUT_CONFIG.trackLength + 120) : (finished ? (BBR.RACE_DISTANCE + 62) : BBR.RACE_DISTANCE);
+    const clampedX = Math.max(-0.92, Math.min(0.92, laneX));
+    const clampedD = Math.min(maxCap, Math.max(0, dist));
+    const clampedV = Math.max(0, speed);
+    const clampedL = Math.max(-0.16, Math.min(0.16, lean));
 
-    r.netTargetLaneX = Math.max(-0.92, Math.min(0.92, laneX));
-    r.netTargetDist = Math.min(maxCap, dist + leadDist);
-    r.netTargetSpeed = Math.max(0, speed);
-    r.netTargetLean = Math.max(-0.16, Math.min(0.16, lean));
+    r.netTargetLaneX = clampedX;
+    r.netTargetDist = clampedD;
+    r.netTargetSpeed = clampedV;
+    r.netTargetLean = clampedL;
     r.netLastUpdate = nowMs;
 
-    if (!r.hasNetState || Math.abs(r.netTargetDist - r.dist) > 85) {
-      r.laneX = r.netTargetLaneX;
-      r.dist = r.netTargetDist;
-      r.speed = r.netTargetSpeed;
-      r.leanAngle = r.netTargetLean;
+    if (!Array.isArray(r.netBuf)) r.netBuf = [];
+    // If multiple packets arrived in the same burst (same ms), overwrite latest to keep buffer clean
+    if (r.netBuf.length > 0 && (nowMs - r.netBuf[r.netBuf.length - 1].t) < 8) {
+      r.netBuf[r.netBuf.length - 1] = { t: nowMs, d: clampedD, x: clampedX, v: clampedV, l: clampedL };
+    } else {
+      r.netBuf.push({ t: nowMs, d: clampedD, x: clampedX, v: clampedV, l: clampedL });
+      if (r.netBuf.length > 14) r.netBuf.shift();
+    }
+
+    if (!r.hasNetState || Math.abs(clampedD - r.dist) > 140) {
+      r.laneX = clampedX;
+      r.dist = clampedD;
+      r.speed = clampedV;
+      r.leanAngle = clampedL;
+      r.netBuf = [{ t: nowMs, d: clampedD, x: clampedX, v: clampedV, l: clampedL }];
       r.hasNetState = true;
     }
 
@@ -2680,46 +2694,71 @@
 
   function updateRemoteRacerMotion(r, dt) {
     if (r.netLaneLockTimer > 0) r.netLaneLockTimer = Math.max(0, r.netLaneLockTimer - dt);
-    const packetAgeSec = (performance.now() - r.netLastUpdate) / 1000;
+    const nowMs = performance.now();
     const maxDistCap = (st.mode === 'knockout') ? (BBR.KNOCKOUT_CONFIG.trackLength + 120) : (r.finished ? (BBR.RACE_DISTANCE + 62) : BBR.RACE_DISTANCE);
 
-    // Smooth speed blending so brief mobile network jitter never causes sudden speed jumps
-    const spdAlpha = 1 - Math.exp(-6.5 * dt);
-    r.speed += (r.netTargetSpeed - r.speed) * spdAlpha;
+    const buf = r.netBuf;
+    let targetD = r.netTargetDist;
+    let targetX = r.netTargetLaneX;
+    let targetV = r.netTargetSpeed;
+    let targetL = r.netTargetLean || 0;
 
-    // Extended coasting window (0.85s) prevents bike pausing during 4G/5G ping spikes
-    if (packetAgeSec < 0.85 && !r.crashed && r.netTargetSpeed > 0.5) {
-      r.netTargetDist = Math.min(maxDistCap, r.netTargetDist + r.netTargetSpeed * dt);
+    if (buf && buf.length > 0) {
+      const renderTime = nowMs - MP_INTERP_DELAY_MS;
+      // Trim old snapshots that are well behind renderTime (keep at least 2)
+      while (buf.length > 2 && buf[1].t <= renderTime) {
+        buf.shift();
+      }
+
+      if (buf.length >= 2 && buf[0].t <= renderTime && renderTime <= buf[1].t) {
+        // Pure snapshot interpolation between two real packets — zero rubber-banding!
+        const s0 = buf[0];
+        const s1 = buf[1];
+        const span = Math.max(1, s1.t - s0.t);
+        const alpha = Math.max(0, Math.min(1, (renderTime - s0.t) / span));
+        targetD = s0.d + (s1.d - s0.d) * alpha;
+        targetX = s0.x + (s1.x - s0.x) * alpha;
+        targetV = s0.v + (s1.v - s0.v) * alpha;
+        targetL = s0.l + (s1.l - s0.l) * alpha;
+      } else {
+        // Brief network delay beyond latest snapshot: smooth damped extrapolation
+        const last = buf[buf.length - 1];
+        const extraSec = Math.max(0, Math.min(0.65, (renderTime - last.t) / 1000));
+        const damp = extraSec > 0.25 ? Math.max(0.25, 1 - (extraSec - 0.25) * 1.4) : 1.0;
+        const stepD = (!r.crashed && !r.busted && last.v > 0.5) ? (last.v * extraSec * damp) : 0;
+        targetD = Math.min(maxDistCap, last.d + stepD);
+        targetX = last.x;
+        targetV = last.v;
+        targetL = last.l;
+      }
     }
 
-    // Velocity-matched forward motion + soft spring blending (zero rubber-banding / leaping)
-    const baseStep = (!r.crashed && packetAgeSec < 1.05) ? (r.speed * dt) : 0;
-    const predictedDist = Math.min(maxDistCap, r.dist + baseStep);
-    const errDist = r.netTargetDist - predictedDist;
+    // Smooth speed & forward glide (never snaps backward on minor jitter)
+    const spdBlend = 1 - Math.exp(-8.0 * dt);
+    r.speed += (targetV - r.speed) * spdBlend;
 
-    if (Math.abs(errDist) > 90) {
-      r.dist = r.netTargetDist;
-    } else if (errDist >= 0) {
-      r.dist = predictedDist + errDist * (1 - Math.exp(-4.2 * dt));
-    } else if (errDist > -12) {
-      // Slight network delay: ease forward pace gently instead of snapping bike backwards
-      const gentleHold = Math.max(-baseStep * 0.55, errDist * (1 - Math.exp(-3.2 * dt)));
-      r.dist = Math.max(r.dist, predictedDist + gentleHold);
+    const errD = targetD - r.dist;
+    if (Math.abs(errD) > 140) {
+      r.dist = targetD;
+    } else if (errD >= 0) {
+      r.dist += errD * (1 - Math.exp(-12.0 * dt));
+    } else if (errD > -16) {
+      // Minor behind offset: hold forward gently instead of snapping bike backward
+      r.dist = Math.max(r.dist, r.dist + errD * (1 - Math.exp(-2.5 * dt)));
     } else {
-      // Large behind gap (>12m, e.g. crash/reset): converge smoothly
-      r.dist = predictedDist + errDist * (1 - Math.exp(-5.5 * dt));
+      r.dist += errD * (1 - Math.exp(-6.0 * dt));
     }
+    r.dist = Math.min(maxDistCap, Math.max(0, r.dist));
 
-    // Smooth lateral tracking (briefly paused during local kick-knockback lock so kicked friend stays pushed)
+    // Smooth lateral steering (paused briefly during local kick/shield knockback lock)
     if (r.netLaneLockTimer <= 0) {
-      const laneAlpha = 1 - Math.exp(-8.5 * dt);
-      r.laneX += (r.netTargetLaneX - r.laneX) * laneAlpha;
+      const laneBlend = 1 - Math.exp(-11.0 * dt);
+      r.laneX += (targetX - r.laneX) * laneBlend;
     }
     r.laneX = Math.max(-0.92, Math.min(0.92, r.laneX));
 
-    // Use explicit sender leanAngle instead of noisy laneX derivative -> eliminates skidding wobble!
-    const targetLean = r.finished ? 0 : Math.max(-0.16, Math.min(0.16, r.netTargetLean || 0));
-    r.leanAngle += (targetLean - r.leanAngle) * Math.min(1, 9.5 * dt);
+    const goalLean = r.finished ? 0 : Math.max(-0.16, Math.min(0.16, targetL));
+    r.leanAngle += (goalLean - r.leanAngle) * Math.min(1, 10.0 * dt);
   }
 
   BBR.applyRemoteState = function (peerId, s) {

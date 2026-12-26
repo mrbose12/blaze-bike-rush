@@ -2562,8 +2562,10 @@
       ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.roundRect(rx, ry, 24, rh, 12); ctx.fill(); ctx.stroke();
 
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(rx + 6, ry + 6, 12, 4);
+      if (st.mode !== 'knockout') {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(rx + 6, ry + 6, 12, 4);
+      }
 
       if (st.mode === 'timeattack' && st.timeAttack && Array.isArray(st.timeAttack.checkpoints)) {
         st.timeAttack.checkpoints.forEach(cp => {
@@ -2594,21 +2596,41 @@
       } else if (st.mode === 'knockout') {
         const alive = st.racers.filter(r => !r.eliminated && !r.busted);
         const sortedAlive = [...alive].sort((a, b) => b.dist - a.dist);
-        const minD = sortedAlive.length > 0 ? sortedAlive[sortedAlive.length - 1].dist : 0;
-        const maxD = sortedAlive.length > 0 ? sortedAlive[0].dist : 1;
-        const span = Math.max(80, maxD - minD);
+        const refRacer = (!st.localRacer.eliminated && !st.localRacer.busted)
+          ? st.localRacer
+          : (camTarget || sortedAlive[0] || st.localRacer);
+        const refDist = refRacer ? refRacer.dist : 0;
 
-        sortedAlive.forEach((r, idx) => {
-          const isLast = sortedAlive.length > 1 && idx === sortedAlive.length - 1;
-          const relProg = Math.max(0, Math.min(1, (r.dist - minD) / span));
-          const dy = ry + rh - 14 - relProg * (rh - 28);
-          ctx.fillStyle = r.isLocal ? '#fbbf24' : (isLast ? '#f43f5e' : '#38bdf8');
-          ctx.beginPath(); ctx.arc(rx + 12, dy, r.isLocal ? 5.2 : 3.8, 0, Math.PI * 2); ctx.fill();
+        // Fixed relative radar scale (±220m around player) so dots never jump or bunch up
+        const halfRange = 220;
+        const midY = ry + rh * 0.5;
+        const usableHalfH = (rh * 0.5) - 14;
+
+        // Subtle center reference tick & top/bottom range ticks
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.32)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(rx + 4, midY); ctx.lineTo(rx + 20, midY);
+        ctx.moveTo(rx + 7, ry + 14); ctx.lineTo(rx + 17, ry + 14);
+        ctx.moveTo(rx + 7, ry + rh - 14); ctx.lineTo(rx + 17, ry + rh - 14);
+        ctx.stroke();
+
+        // Draw opponents first, then local player on top for crisp visibility
+        const lastAliveId = sortedAlive.length > 1 ? sortedAlive[sortedAlive.length - 1].id : null;
+        const drawList = [...sortedAlive].sort((a, b) => (a.isLocal ? 1 : 0) - (b.isLocal ? 1 : 0));
+
+        drawList.forEach(r => {
+          const isLast = r.id === lastAliveId;
+          const norm = Math.max(-1, Math.min(1, (r.dist - refDist) / halfRange));
+          const dy = midY - norm * usableHalfH;
           if (isLast) {
-            ctx.strokeStyle = '#fda4af';
-            ctx.lineWidth = 1.4;
-            ctx.stroke();
+            const pulse = 0.7 + 0.3 * Math.sin(now * 0.012);
+            ctx.strokeStyle = `rgba(244, 63, 94, ${pulse.toFixed(2)})`;
+            ctx.lineWidth = 2.2;
+            ctx.beginPath(); ctx.arc(rx + 12, dy, (r.isLocal ? 7.2 : 6.0), 0, Math.PI * 2); ctx.stroke();
           }
+          ctx.fillStyle = r.isLocal ? '#fbbf24' : (isLast ? '#f43f5e' : '#38bdf8');
+          ctx.beginPath(); ctx.arc(rx + 12, dy, r.isLocal ? 5.2 : 4.0, 0, Math.PI * 2); ctx.fill();
         });
 
         const myIdx = sortedAlive.findIndex(r => r.isLocal);
